@@ -1,0 +1,42 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+const dir=fs.mkdtempSync(os.tmpdir()+'/formiga-tg-')
+Object.assign(process.env,{FORMIGA_HOME:dir,STORE:'json'})
+const {telegram}=await import('../src/telegram.js')
+const {openStore}=await import('../src/db.js')
+test.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
+test('Telegram: comandos, formulário, autorização, exportação, regras e notificações',async()=>{
+ const db=await openStore()
+ const f=await db.save({title:'Teste',active:true,questions:[{label:'Aceita?',type:'choice',options:['Sim','Não']},{label:'Comentário',type:'text',required:false}]})
+ const calls=[]
+ const bot=telegram(db,{poll:false,config:{TELEGRAM_TOKEN:'123:test',TELEGRAM_ADMINS:'1',TELEGRAM_CHAT_ID:'-100'},request:async(url,o)=>{calls.push({method:url.split('/').at(-1),body:o.body instanceof FormData?o.body:JSON.parse(o.body)});return {ok:true,json:async()=>({ok:true,result:{}})}},aiDraft:async()=>({title:'IA',active:false,questions:[{label:'Teste',type:'text'}]}),aiSummary:async()=> 'Resumo IA'})
+ const run=async(text,id=1,type='private')=>{await bot.handle({message:{text,from:{id},chat:{id:type==='private'?id:-100,type}}});return calls.at(-1)?.body}
+ assert.match((await run('/formiga_ajuda')).text,/formiga_regra/)
+ assert.match((await run('/formiga_listar',2)).text,/Teste/)
+ assert.match((await run('/formiga_dados '+f.id,2)).text,/Sem permissão/)
+ assert.match((await run('/formiga_regra '+f.id+' 1|Sim|confirmar')).text,/Regra de advertência/)
+ assert.match((await run('/formiga_regras '+f.id)).text,/Sim/)
+ const rule=JSON.parse(calls.at(-1).body.text)[0]
+ assert.match((await run('/formiga '+f.id,2,'group')).text,/privada/)
+ assert.ok((await run('/formiga '+f.id,2)).reply_markup.keyboard)
+ assert.match((await run('errado',2)).text,/opções/)
+ await run('Sim',2);await run('/pular',2)
+ assert.equal((await db.responses(f.id))[0].source,'telegram')
+ assert.ok(calls.some(c=>c.body.text?.includes('Aviso:')))
+ assert.equal(calls.at(-1).body.chat_id,'-100')
+ assert.match((await run('/formiga_dados '+f.id)).text,/Sim/)
+ assert.match((await run('/formiga_criar Novo|Pergunta')).text,/Rascunho/)
+ assert.match((await run('/formiga_ia tema')).text,/Rascunho/)
+ assert.equal((await run('/formiga_resumo '+f.id)).text,'Resumo IA')
+ for(const fmt of ['json','csv']){const b=await run('/formiga_exportar '+f.id+' '+fmt);assert.equal(b.get('document').name,'formiga.'+fmt);assert.match(await b.get('document').text(),/Sim/)}
+ assert.match((await run('/formiga_publicar '+f.id)).text,/Publicado/)
+ assert.match((await run('/formiga_status')).text,/Banco/)
+ assert.match((await run('/formiga_config')).text,/Administradores/)
+ assert.match((await run('/formiga_regra_remover '+rule.id)).text,/removida/)
+ await run('/formiga '+f.id,2);assert.match((await run('/cancelar',2)).text,/cancelada/)
+ assert.match((await run('/formiga_fechar '+f.id)).text,/fechado/)
+ assert.equal((await db.get(f.id)).active,false)
+ bot.close();await db.close()
+})

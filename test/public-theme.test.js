@@ -1,0 +1,37 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import {chromium} from 'playwright-core'
+const dir=fs.mkdtempSync(os.tmpdir()+'/formiga-public-')
+Object.assign(process.env,{FORMIGA_HOME:dir,PORT:'14867',PUBLIC_PORT:'14868',PUBLIC_URL:'http://127.0.0.1:14868',STORE:'sqlite',ADMIN_PASSWORD:'',DISCORD_TOKEN:'',TELEGRAM_TOKEN:''})
+test('Editor, URL pública, tema escuro, navegação e persistência',async t=>{
+ const {start}=await import('../server.js')
+ const app=await start()
+ const browser=await chromium.launch()
+ t.after(async()=>{await browser.close();await app.close();fs.rmSync(dir,{recursive:true,force:true})})
+ const page=await browser.newPage({colorScheme:'light'})
+ await page.goto(app.origin)
+ await page.fill('#pass','senha-teste-123');await page.fill('#confirm','senha-teste-123');await page.locator('form button').click()
+ await page.locator('[data-action=new]').first().click()
+ await page.fill('#title','Formulário público');await page.locator('.field .label').fill('Primeira pergunta')
+ await page.selectOption('#form-theme','dark')
+ await page.locator('[data-action=add]').click();await page.locator('.field .label').nth(1).fill('Segunda pergunta')
+ await page.locator('[data-action=save]').first().click()
+ await page.waitForSelector('#url')
+ const url=await page.locator('#url').textContent()
+ assert.match(url,/14868\/f\//)
+ const visitor=await browser.newPage({colorScheme:'light',viewport:{width:390,height:844}})
+ await visitor.goto(url);await visitor.waitForSelector('.bubble')
+ assert.equal(await visitor.locator('html').getAttribute('data-theme'),'dark')
+ assert.equal(await visitor.locator('.bubble').textContent(),'Primeira pergunta')
+ await visitor.fill('#value','Resposta 1');await visitor.locator('#submit').click()
+ assert.equal(await visitor.locator('.bubble').textContent(),'Segunda pergunta')
+ await visitor.locator('[data-action=previous]').click();assert.equal(await visitor.inputValue('#value'),'Resposta 1')
+ await visitor.locator('#submit').click();await visitor.fill('#value','Resposta 2');await visitor.locator('#submit').click()
+ await visitor.getByText('Resposta recebida!').waitFor()
+ await visitor.locator('[data-action=theme]').click();assert.equal(await visitor.locator('html').getAttribute('data-theme'),'light')
+ await visitor.reload();await visitor.waitForSelector('.bubble');assert.equal(await visitor.locator('html').getAttribute('data-theme'),'light')
+ assert.equal((await fetch('http://127.0.0.1:14868/api/responses')).status,404)
+ await page.locator('[data-action=nav][data-id=responses]').click();await page.getByText('Resposta 2',{exact:true}).waitFor()
+})

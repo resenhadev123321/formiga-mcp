@@ -1,0 +1,44 @@
+import {test} from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import {Client,Events} from 'discord.js'
+import {setTimeout as sleep} from 'node:timers/promises'
+
+test('Discord simulado: modal, envio, notificação e acesso do administrador',async t=>{
+ const dir=fs.mkdtempSync(os.tmpdir()+'/formiga-bot-')
+ Object.assign(process.env,{FORMIGA_HOME:dir,STORE:'json',DISCORD_TOKEN:'teste-sem-rede',DISCORD_GUILD_ID:'100',DISCORD_CHANNEL_ID:'200',DISCORD_ADMINS:'300',DISCORD_INCLUDE_ANSWERS:'false'})
+ const {openStore}=await import('../src/db.js')
+ const {discord}=await import('../src/discord.js')
+ const db=await openStore()
+ const form=await db.save({title:'Feedback',active:true,questions:[{type:'text',label:'Ideia'}]})
+ let bot,modal,notification,answer
+ const registered=[]
+ t.mock.method(Client.prototype,'login',async function(){
+  bot=this
+  bot.guilds.fetch=async()=>({commands:{create:async info=>registered.push(info.name)}})
+  bot.channels.fetch=async()=>({guildId:'100',isTextBased:()=>true,send:async data=>notification=data})
+  bot.isReady=()=>true
+  bot.emit(Events.ClientReady)
+ })
+ const state=discord(db)
+ t.after(async()=>{await state.close();fs.rmSync(dir,{recursive:true,force:true})})
+ for(let i=0;i<50&&state.status!=='Conectado';i++)await sleep(30)
+ assert.equal(registered.length,15)
+ assert.ok(registered.includes('formiga-regra'))
+ const base={guildId:'100',isModalSubmit:()=>false,isAutocomplete:()=>false,isChatInputCommand:()=>true,user:{id:'101'},options:{getString:()=>form.id},reply:async data=>answer=data}
+ const dispatch=async event=>{
+  bot.emit(Events.InteractionCreate,{...base,...event})
+  await sleep(100)
+ }
+ await dispatch({commandName:'formiga',showModal:async m=>modal=m.toJSON()})
+ assert.equal(modal.title,'Feedback')
+ await dispatch({customId:modal.custom_id,isModalSubmit:()=>true,fields:{getTextInputValue:()=>'conteúdo de teste'}})
+ assert.equal(answer.content,'Resposta salva.')
+ assert.equal((await db.responses(form.id))[0].source,'discord')
+ assert.equal(notification.content.includes('conteúdo de teste'),false)
+ await dispatch({commandName:'formiga-dados'})
+ assert.equal(answer.content,'Sem permissão.')
+ await dispatch({commandName:'formiga-dados',user:{id:'300'}})
+ assert.match(answer.content,/conteúdo de teste/)
+})

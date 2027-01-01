@@ -1,0 +1,80 @@
+{
+  "name": "formiga-mcp",
+  "productName": "Formiga MCP",
+  "version": "0.2.0",
+  "description": "Formulários conversacionais privados para agentes de IA",
+  "author": "Formiga MCP",
+  "license": "MIT",
+  "type": "module",
+  "main": "desktop.cjs",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "desktop": "electron .",
+    "mcp": "node mcp.js",
+    "test": "node --test test/*.test.js",
+    "dist": "electron-builder --linux AppImage --win portable --x64 --publish never",
+    "android": "bash android/build.sh",
+    "predist": "node prepare.mjs && esbuild mcp.js --bundle --platform=node --target=node22 --outfile=build/formiga-mcp.cjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/jetbrains-mono": "^5",
+    "@fontsource-variable/space-grotesk": "^5",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "discord.js": "^14.29.0",
+    "dotenv": "^17",
+    "express": "^5",
+    "lucide": "^0.577.0",
+    "pg": "^8",
+    "proper-lockfile": "^4",
+    "qrcode": "^1.5",
+    "selfsigned": "^5",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "esbuild": "^0.28.2",
+    "playwright-core": "^1",
+    "sharp": "^0.35.6"
+  },
+  "build": {
+    "appId": "dev.formiga.mcp",
+    "productName": "Formiga MCP",
+    "artifactName": "Formiga-MCP-${version}-${arch}.${ext}",
+    "files": [
+      "desktop.cjs",
+      "server.js",
+      "src/**/*",
+      "public/**/*",
+      "mcp.js",
+      "LICENSE",
+      ".env.example",
+      "!node_modules/@fontsource-variable/**/*",
+      "!node_modules/lucide/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "linux": {
+      "icon": "build/icon.png",
+      "category": "Development",
+      "syncDesktopName": true
+    },
+    "win": {
+      "icon": "build/icon.ico",
+      "signExecutable": false
+    },
+    "extraResources": [
+      {
+        "from": "build/formiga-mcp.cjs",
+        "to": "formiga-mcp.cjs"
+      }
+    ],
+    "npmRebuild": false,
+    "compression": "normal"
+  },
+  "desktopName": "formiga-mcp.desktop"
+}

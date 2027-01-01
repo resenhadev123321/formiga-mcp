@@ -1,0 +1,160 @@
+import express from 'express'
+import path from 'node:path'
+import fs from 'node:fs'
+import {fileURLToPath,pathToFileURL} from 'node:url'
+import {scrypt,timingSafeEqual,randomUUID} from 'node:crypto'
+import {promisify} from 'node:util'
+import {cfg,home,origin,publicUrl,localPort,envFile} from './src/config.js'
+import {openStore,fail} from './src/db.js'
+import {mobile,secret} from './src/mobile.js'
+import {telegram} from './src/telegram.js'
+import {discord} from './src/discord.js'
+import {aiSettings,saveAI,testAI,draftAI} from './src/ai.js'
+const assets=fileURLToPath(new URL('./public/',import.meta.url))
+const derive=promisify(scrypt)
+const passwordFile=path.join(home,'admin.json')
+function configured(){return Boolean(cfg.ADMIN_PASSWORD||fs.existsSync(passwordFile))}
+async function login(password,setup){
+ if(typeof password!=='string'||password.length>256)fail('Senha inválida.')
+ if(setup){
+  if(configured())fail('Senha já definida.')
+  if(password.length<10)fail('Use pelo menos 10 caracteres.')
+  const salt=secret()
+  const hash=(await derive(password,salt,64)).toString('hex')
+  fs.writeFileSync(passwordFile,JSON.stringify({salt,hash}),{mode:0o600,flag:'wx'})
+  return
+ }
+ if(!configured())fail('Crie a senha inicial.')
+ const salt=cfg.ADMIN_PASSWORD?secret():JSON.parse(fs.readFileSync(passwordFile)).salt
+ const expected=cfg.ADMIN_PASSWORD?await derive(cfg.ADMIN_PASSWORD,salt,64):Buffer.from(JSON.parse(fs.readFileSync(passwordFile)).hash,'hex')
+ if(!timingSafeEqual(expected,await derive(password,salt,64)))fail('Senha incorreta.',401)
+}
+function base(){
+ const a=express()
+ a.disable('x-powered-by')
+ a.use((req,res,next)=>{
+  const embed=req.path.startsWith('/f/')
+  res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors "+(embed?'*':"'none'")})
+  if(req.method!=='GET'&&!req.is('application/json'))fail('Envie JSON.',415)
+  next()
+ })
+ a.use(express.json({limit:'400kb',strict:true}))
+ return a
+}
+function limit(n){
+ const hits=new Map()
+ setInterval(()=>hits.clear(),60000).unref()
+ return (req,res,next)=>{
+  const ip=req.socket.remoteAddress
+  if(!hits.has(ip)&&hits.size>=10000)fail('Servidor ocupado.',429)
+  hits.set(ip,(hits.get(ip)||0)+1)
+  if(hits.get(ip)>n)fail('Aguarde um minuto para tentar novamente.',429)
+  next()
+ }
+}
+function finish(a){
+ a.use((req,res)=>res.status(404).json({error:'Rota indisponível.'}))
+ a.use((err,req,res,next)=>{
+  if(!err.publicMessage)console.error('Falha:',err.code||err.name)
+  res.status(err.status||500).json({error:err.publicMessage||'Não foi possível concluir. Confira a configuração e tente novamente.'})
+ })
+}
+async function listen(a,port,host){
+ return new Promise((resolve,reject)=>{const s=a.listen(port,host,()=>resolve(s));s.requestTimeout=30000;s.headersTimeout=10000;s.maxHeadersCount=100;s.on('error',reject)})
+}
+export async function start(){
+ const db=await openStore()
+ const bot=discord(db)
+ const tg=telegram(db)
+ const admin=base(),phone=base(),sessions=new Map()
+ const link=mobile(phone)
+ const now=()=>Date.now()
+ const cookie=req=>req.headers.cookie?.match(/(?:^|; )formiga=([a-f0-9]{64})(?:;|$)/)?.[1]
+ const authorized=req=>sessions.get(cookie(req))>now()
+ admin.use((req,res,next)=>{
+  if(req.headers.host!==new URL(origin).host||req.method!=='GET'&&req.headers.origin!==origin)fail('Origem não autorizada.',403)
+  next()
+ })
+ admin.get('/',(req,res)=>res.sendFile('index.html',{root:assets}))
+ admin.get('/api/session',(req,res)=>res.json({setup:!configured(),authorized:authorized(req)}))
+ admin.post('/api/login',limit(10),async(req,res)=>{
+  await login(req.body?.password,req.body?.setup===true)
+  const sid=secret()
+  for(const [s,t] of sessions)if(t<=now())sessions.delete(s)
+  sessions.delete(cookie(req))
+  while(sessions.size>=128)sessions.delete(sessions.keys().next().value)
+  sessions.set(sid,now()+8*3600000)
+  res.cookie('formiga',sid,{sameSite:'strict',httpOnly:true,maxAge:8*3600000}).json({ok:true})
+ })
+ admin.post('/api/logout',(req,res)=>{sessions.delete(cookie(req));res.clearCookie('formiga').json({ok:true})})
+ function intake(a){
+  a.get('/f/:id',(req,res)=>res.sendFile('index.html',{root:assets}))
+  a.use('/assets',express.static(assets,{index:false}))
+  a.get('/form/:id',limit(180),async(req,res)=>{
+   const f=await db.get(req.params.id)
+   if(!f?.active)fail('Formulário fechado ou indisponível.',404)
+   res.json(f)
+  })
+  a.post('/form/:id',limit(60),async(req,res)=>{
+   const row=await db.submit(req.params.id,req.body)
+   void bot.notify(row)
+   void tg.notify(row)
+   res.status(201).json({ok:true})
+  })
+ }
+ intake(admin)
+ admin.use('/api',(req,res,next)=>{if(!authorized(req))fail('Faça login novamente.',401);next()})
+ const configKeys=['STORE','DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS']
+ admin.get('/api/config',(req,res)=>res.json(Object.fromEntries(configKeys.map(k=>[k,['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'':cfg[k]||'']))))
+ admin.post('/api/config',(req,res)=>{
+  const values=req.body
+  if(!values||!['sqlite','json','postgres'].includes(values.STORE))fail('Banco inválido.')
+  const existing=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):''
+  let output=existing
+  for(const k of configKeys){
+   const v=values[k]??(k.startsWith('TELEGRAM_')?cfg[k]||'':undefined)
+   if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\]/.test(v))fail('Valor inválido: '+k)
+   if(!v&&(['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)))continue
+   if(k==='PUBLIC_PORT'&&v&&(!/^\d+$/.test(v)||Number(v)<1024||Number(v)>65535))fail('Porta inválida.')
+   if(k==='PUBLIC_URL'&&v){let u;try{u=new URL(v)}catch{fail('URL inválida.')}if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('Use somente a origem HTTP ou HTTPS pública.')}
+   output=output.split(/\r?\n/).filter(line=>!line.startsWith(k+'=')).join('\n')+'\n'+k+'="'+v+'"'
+  }
+  if(values.STORE==='postgres'&&!values.DATABASE_URL&&!cfg.DATABASE_URL)fail('Informe a URL PostgreSQL.')
+  const temp=envFile+'.'+randomUUID()
+  try{fs.writeFileSync(temp,output,{mode:0o600,flag:'wx'});fs.renameSync(temp,envFile)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
+  res.json({ok:true})
+ })
+ admin.post('/api/pair',async(req,res)=>res.json(await link.start()))
+ admin.post('/api/stop',(req,res)=>{link.stop();res.json({ok:true})})
+ for(const a of [admin,phone]){
+  a.get('/api/ai', (req,res)=>res.json(aiSettings()))
+  a.post('/api/ai',limit(15),(req,res)=>res.json(saveAI(req.body)))
+  a.post('/api/ai/test',limit(5),async(req,res)=>res.json(await testAI(req.body)))
+  a.post('/api/ai/draft',limit(5),async(req,res)=>res.json(await draftAI(req.body?.prompt)))
+  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl,ai:aiSettings().active,...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
+  a.post('/api/forms',async(req,res)=>res.json(await db.save(req.body)))
+  a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
+  a.get('/api/responses',async(req,res)=>res.json(await db.responses(String(req.query.id||''),req.query.limit,req.query.offset)))
+ }
+ phone.post('/api/submit/:id',limit(60),async(req,res)=>{
+  const row=await db.submit(req.params.id,req.body,'android')
+  void bot.notify(row)
+   void tg.notify(row)
+  res.json({ok:true})
+ })
+ finish(admin);finish(phone)
+ const servers=[]
+ try{
+  servers.push(await listen(admin,localPort,'127.0.0.1'))
+  if(cfg.PUBLIC_PORT){
+   const formsOnly=base()
+   intake(formsOnly);finish(formsOnly)
+   servers.push(await listen(formsOnly,Number(cfg.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1'))
+  }
+ }catch(e){servers.forEach(s=>s.close());bot.close();tg.close();await db.close();throw e}
+ return {origin,close:async()=>{link.stop();bot.close();tg.close();for(const s of servers){s.close();s.closeAllConnections()}await db.close()}}
+}
+if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
+ const {origin}=await start()
+ console.log('Formiga MCP • '+origin)
+}

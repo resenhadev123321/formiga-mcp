@@ -1,0 +1,10 @@
+node_modules/
+dist/
+build/
+.env
+*.log
+*.sqlite*
+*.jks
+*.keystore
+*.pem
+.formiga-mcp/
