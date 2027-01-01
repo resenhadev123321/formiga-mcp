@@ -1,8 +1,8 @@
 import {commands,publicCommands,extraCommand,applyRules} from './discord-commands.js'
-import {cfg} from './config.js'
-export function discord(db,config=cfg){
+import {cfg,publicUrl} from './config.js'
+export function discord(db,config=cfg,{getPublicUrl=()=>publicUrl}={}){
  let stopped=false
- const state={status:'Desligado',notify:()=>{},close:()=>{stopped=true}}
+ const state={status:'Desligado',notify:()=>{},close:()=>{stopped=true},getPublicUrl,config}
  if(!config.DISCORD_TOKEN)return state
  if(!config.DISCORD_GUILD_ID){state.status='Falta DISCORD_GUILD_ID';return state}
  state.status='Conectando'
@@ -11,17 +11,18 @@ export function discord(db,config=cfg){
   const {Client,GatewayIntentBits,Events,MessageFlags,ModalBuilder,TextInputBuilder,TextInputStyle,ActionRowBuilder}=await import('discord.js')
   if(stopped)return
   const bot=new Client({intents:[GatewayIntentBits.Guilds],allowedMentions:{parse:[]}})
-  state.close=()=>bot.destroy()
-  bot.on('error',()=>state.status='Erro de conexão')
+  state.close=()=>{stopped=true;state.status='Desligado';return bot.destroy()}
+  bot.on('error',()=>{if(!stopped)state.status='Erro de conexão'})
   bot.once(Events.ClientReady,async()=>{
+   if(stopped)return
    try{
     const guild=await bot.guilds.fetch(config.DISCORD_GUILD_ID)
-    for(const command of commands)await guild.commands.create(command)
-    state.status='Conectado'
+    for(const command of commands){if(stopped)return;await guild.commands.create(command)}
+    if(!stopped)state.status='Conectado'
    }catch{state.status='Confira servidor e permissões'}
   })
   state.notify=async row=>{
-   if(!config.DISCORD_CHANNEL_ID||!bot.isReady())return
+   if(stopped||!config.DISCORD_CHANNEL_ID||!bot.isReady())return
    try{
     const channel=await bot.channels.fetch(config.DISCORD_CHANNEL_ID)
     if(channel?.guildId!==config.DISCORD_GUILD_ID||!channel.isTextBased())return
@@ -29,7 +30,7 @@ export function discord(db,config=cfg){
    }catch{state.status='Erro ao notificar'}
   }
   bot.on(Events.InteractionCreate,async i=>{
-   if(i.guildId!==config.DISCORD_GUILD_ID)return
+   if(stopped||i.guildId!==config.DISCORD_GUILD_ID)return
    const reply=content=>i.reply({flags:MessageFlags.Ephemeral,content:content.slice(0,1900),allowedMentions:{parse:[]}})
    try{
     if(i.isModalSubmit()&&i.customId.startsWith('formiga:')){
@@ -54,7 +55,7 @@ export function discord(db,config=cfg){
     const f=await db.get(id)
     if(!f||(!f.active&&!read))return await reply('Indisponível.')
     if(read)return await reply(JSON.stringify(await db.responses(id,3),null,2))
-    if(f.questions.length>5||f.questions.some(q=>q.options.join(' / ').length>100))return await reply('Este formulário precisa ser respondido pelo link web. Peça o link ao responsável.')
+    if(f.questions.length>5||f.questions.some(q=>q.options.join(' / ').length>100))return await reply('Este formulário precisa ser respondido pelo link web. '+getPublicUrl()+'/f/'+f.id)
     const modal=new ModalBuilder().setCustomId('formiga:'+id+':'+f.revision).setTitle(f.title.slice(0,45))
     f.questions.forEach((q,k)=>{
      const field=new TextInputBuilder().setCustomId('q'+k).setLabel(q.label.slice(0,45)).setStyle(q.type==='long'?TextInputStyle.Paragraph:TextInputStyle.Short).setRequired(q.required).setMaxLength(q.type==='long'?3000:300)
@@ -66,6 +67,6 @@ export function discord(db,config=cfg){
   })
   await bot.login(config.DISCORD_TOKEN)
  }
- connect().catch(()=>state.status='Falha de conexão')
+ connect().catch(()=>{if(!stopped)state.status='Falha de conexão'})
  return state
 }

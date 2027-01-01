@@ -7,8 +7,8 @@
 ### **Formulários conversacionais privados que viram dados estruturados para agentes de IA**
 
 <p>
-  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.6.0">
-    <img src="https://img.shields.io/badge/versão-0.6.0-f59e0b?style=for-the-badge" alt="Versão 0.6.0" />
+  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.1">
+    <img src="https://img.shields.io/badge/versão-0.7.1-f59e0b?style=for-the-badge" alt="Versão 0.7.1" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licença-MIT-10b981?style=for-the-badge" alt="Licença MIT" />
@@ -49,26 +49,26 @@ Você controla onde os dados ficam (**SQLite**, **JSON** ou **PostgreSQL**), pod
 
 ## 📦 Downloads
 
-Baixe os binários prontos diretamente da [Release v0.6.0](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.6.0):
+Baixe os binários prontos diretamente da [Release v0.7.1](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.1):
 
 | Plataforma | Arquivo | Tamanho | Requisitos | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| 🪟 **Windows** | `Formiga-MCP-0.6.0-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.6.0/Formiga-MCP-0.6.0-x64.exe) |
-| 🐧 **Linux** | `Formiga-MCP-0.6.0-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.6.0/Formiga-MCP-0.6.0-x86_64.AppImage) |
-| 🤖 **Android** | `Formiga-MCP-0.6.0.apk` | ~802 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.6.0/Formiga-MCP-0.6.0.apk) |
+| 🪟 **Windows** | `Formiga-MCP-0.7.1-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/Formiga-MCP-0.7.1-x64.exe) |
+| 🐧 **Linux** | `Formiga-MCP-0.7.1-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/Formiga-MCP-0.7.1-x86_64.AppImage) |
+| 🤖 **Android** | `Formiga-MCP-0.7.1.apk` | ~806 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/Formiga-MCP-0.7.1.apk) |
 
 > [!TIP]
 > **Verificação de integridade (SHA-256)**
 >
-> O arquivo [`SHA256SUMS-0.6.0.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.6.0/SHA256SUMS-0.6.0.txt) está anexado à release:
+> O arquivo [`SHA256SUMS-0.7.1.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/SHA256SUMS-0.7.1.txt) está anexado à release:
 >
 > ```text
-> 52ed44a989f7e9382a72407cd0285526dd73bf9c08146fc6cd4e520749a4ea80  Formiga-MCP-0.6.0-x64.exe
-> 9d702da4a48fc2a228f0c5abc26bd2672b4f96c9a4f9bd3a2c585f5699bd571e  Formiga-MCP-0.6.0-x86_64.AppImage
-> 72ac677a1e5820704966e52d7a962d9c256dcf3f612936ca6fda22f964fa4f94  Formiga-MCP-0.6.0.apk
+> 3ed15fb7bd1739e98b318b63b40f503d7fb171916f4af68b31ef15e9b08691c8  Formiga-MCP-0.7.1-x64.exe
+> 84cdf2e9433b0fff34ad3207bdc5748ca81d8aa2c2fe8dc59c9e22badb5b3da2  Formiga-MCP-0.7.1-x86_64.AppImage
+> 080932daadb1ab5e827e3d5026b97c8b91ef8b43fa0f540f6724b81b9f778f9d  Formiga-MCP-0.7.1.apk
 > ```
 >
-> No Linux: `sha256sum -c SHA256SUMS-0.6.0.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.6.0-x64.exe -Algorithm SHA256`
+> No Linux: `sha256sum -c SHA256SUMS-0.7.1.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.7.1-x64.exe -Algorithm SHA256`
 
 ---
 
@@ -193,6 +193,29 @@ Encaminhe o domínio HTTPS com um proxy reverso (Caddy, Nginx, Cloudflare Tunnel
 - ✅ **Porta `4311`:** aceita visualização e envio de respostas para formulários ativos.
 - 🔒 **Portas `4310` e `4312`:** devem permanecer **fora do proxy reverso**.
 - 🖥️ O app não provisiona o domínio público automaticamente; o computador/servidor precisa permanecer ligado.
+
+---
+
+## ☁️ Hospedagem em nuvem (desde v0.7.0, sem deixar o PC ligado)
+
+No aplicativo, abra **Ajustes → Configuração do servidor → Hospedagem → Hospedagem em nuvem**. Este modo usa um servidor remoto separado e um banco PostgreSQL compartilhado (Neon, Supabase ou PostgreSQL próprio).
+
+1. Hospede o código do Formiga MCP em uma VPS ou serviço de containers com HTTPS. O servidor inclui um `Dockerfile`. Sem Docker, execute `npm ci --omit=dev` e `npm run cloud` com Node.js 22.18+.
+2. No serviço de hospedagem, configure estas variáveis de ambiente (não envie credenciais para o GitHub):
+
+   ```env
+   STORE=postgres
+   DATABASE_URL=postgresql://usuario:senha@host:5432/banco
+   PUBLIC_URL=https://forms.seudominio.com
+   PORT=8080
+   ```
+
+   O provedor pode definir a própria porta via `PORT`; configure HTTPS no proxy do provedor. Quando usar um proxy reverso confiável, informe seu endereço IP ou CIDR exato em `CLOUD_TRUST_PROXY` (por exemplo, `127.0.0.1` para um proxy realmente local). Separe múltiplos endereços por vírgula. Sem essa opção, o limite de requisições usa o IP da conexão direta; não confie em cabeçalhos encaminhados de clientes ou na internet inteira. Em uma VPS com Docker, construa com `docker build -t formiga-cloud .` e execute com `docker run -d --restart unless-stopped --name formiga-cloud --env-file /caminho/privado/cloud.env -p 127.0.0.1:8080:8080 -v formiga-cloud-data:/home/node/.formiga-mcp formiga-cloud`. Aponte um proxy HTTPS apenas para essa porta. O arquivo privado não deve ficar no repositório.
+3. No app desktop, selecione PostgreSQL, cole **a mesma** conexão do banco e a URL HTTPS pública. Salve. O túnel local será desativado e os links salvos passarão a usar o domínio da nuvem (o caminho/slug continua igual; links antigos já compartilhados podem deixar de funcionar).
+4. Clique em **Verificar servidor**: `/health` deve retornar `{"service":"formiga-mcp","status":"ok"}`. Abra também um formulário pelo link gerado e confirme que a resposta aparece no painel.
+5. Opcional: configure as variáveis `DISCORD_*` e `TELEGRAM_*` no servidor remoto para manter os bots ligados; o app desktop não inicia os bots no modo nuvem, evitando sessões concorrentes. Use somente uma instância dos bots e um volume persistente para regras/configurações. Tokens e regras locais não são migrados automaticamente.
+
+O servidor de nuvem oferece somente formulários públicos, envio de respostas, arquivos estáticos e um endpoint de saúde. Não expõe login, painel administrativo, MCP, credenciais ou consulta de respostas. O painel desktop mantém acesso direto ao PostgreSQL; o Android continua usando pareamento com o PC. O serviço remoto precisa ficar disponível e o domínio HTTPS precisa funcionar; salvar a configuração **não contrata ou provisiona hospedagem automaticamente**. A mudança de SQLite/JSON para PostgreSQL não migra os dados antigos. Ao trocar a hospedagem novamente, os links relativos ao endereço anterior são atualizados; endereços personalizados de outros domínios são mantidos quando não estiverem associados ao modo anterior.
 
 ---
 

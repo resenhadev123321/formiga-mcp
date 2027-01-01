@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
   setContentView(outer);
   WebSettings settings=web.getSettings();
   settings.setJavaScriptEnabled(true);
+  settings.setDomStorageEnabled(true);
   settings.setAllowFileAccess(false);
   settings.setAllowContentAccess(false);
   settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
@@ -67,7 +68,7 @@ public class MainActivity extends Activity {
   }
  }
  private void respond(String id,int status,String text){
-  String js="window.onNative("+JSONObject.quote(id)+","+status+",JSON.parse("+JSONObject.quote(text)+"))";
+  String js="window.onNative("+JSONObject.quote(id)+","+status+","+JSONObject.quote(text)+")";
   runOnUiThread(()->{if(!isDestroyed())web.evaluateJavascript(js,null);});
  }
  private void send(String id,String method,String route,String body)throws Exception{
@@ -102,7 +103,7 @@ public class MainActivity extends Activity {
   c.setHostnameVerifier((hostname,session)->url.getHost().equals(hostname));
   c.setInstanceFollowRedirects(false);
   c.setUseCaches(false);
-  c.setConnectTimeout(7000);c.setReadTimeout(route.startsWith("/api/ai/")?125000:15000);
+  c.setConnectTimeout(7000);c.setReadTimeout(route.equals("/api/tunnel/start")?150000:route.startsWith("/api/ai/")?125000:35000);
   c.setRequestMethod(method);
   c.setRequestProperty("Connection","close");
   c.setRequestProperty("Content-Type","application/json");

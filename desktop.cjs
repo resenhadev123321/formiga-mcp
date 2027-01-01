@@ -1,7 +1,7 @@
 const {app,BrowserWindow,dialog,Menu,shell,Tray,nativeImage}=require('electron')
 const path=require('node:path')
 const ALLOWED_EXTERNAL='https://github.com/resenhadev123321/formiga-mcp/'
-let svc,win,tray,quitting=false
+let svc,win,tray,quitting=false,quitReady=false
 async function showPanel(){
   if(!svc||quitting)return
   if(win&&!win.isDestroyed()){
@@ -16,6 +16,7 @@ async function showPanel(){
    try{
     const u=new URL(url)
     const allowed=url.startsWith(ALLOWED_EXTERNAL)||
+     (u.pathname==='/health'&&u.origin===svc.publicUrl()&&u.protocol==='https:')||
      (u.pathname.startsWith('/f/')&&(u.origin===svc.origin||u.origin===svc.publicUrl()||/^[a-z0-9-]+\.trycloudflare\.com$/i.test(u.hostname)))
     if(allowed&&['http:','https:'].includes(u.protocol))shell.openExternal(url)
    }catch{}
@@ -58,10 +59,16 @@ else{
   await showPanel()
  }).catch(err=>{console.error(err.code||err.name);dialog.showErrorBox('Formiga MCP',err.code==='EADDRINUSE'?'Porta em uso. Feche outra instância ou ajuste PORT no .env.':'Confira o banco e o arquivo .env em ~/.formiga-mcp.');app.quit()})
  app.on('window-all-closed',()=>{if(!svc?.keepRunning())app.quit()})
- app.on('before-quit',()=>{
+ app.on('before-quit',event=>{
+  if(quitReady)return
+  event?.preventDefault?.()
   if(quitting)return
   quitting=true
   tray?.destroy()
-  void svc?.close()
+  // Electron normally exits immediately. Let database writes and tunnel cleanup finish.
+  Promise.resolve(svc?.close()).catch(()=>console.warn('Falha ao encerrar serviços.')).finally(()=>{
+   quitReady=true
+   if(event?.preventDefault)app.quit()
+  })
  })
 }

@@ -4,9 +4,9 @@ import {randomUUID} from 'node:crypto'
 import {cfg,home,publicUrl} from './config.js'
 import {draftAI,summarizeAI,aiSettings} from './ai.js'
 import {validateAnswer} from './db.js'
+import {csvCell} from './csv.js'
 const descriptions={formiga:'Responder formulário',formiga_dados:'Consultar respostas',formiga_criar:'Criar formulário',formiga_ia:'Gerar formulário com IA',formiga_listar:'Listar formulários',formiga_resumo:'Resumir respostas',formiga_exportar:'Exportar JSON ou CSV',formiga_publicar:'Publicar formulário',formiga_fechar:'Fechar formulário',formiga_status:'Estado do bot',formiga_config:'Consultar configuração',formiga_ajuda:'Exibir ajuda',formiga_regra:'Criar regra de advertência',formiga_regras:'Listar regras',formiga_regra_remover:'Remover regra',cancelar:'Cancelar resposta'}
 const publicNames=new Set(['formiga','formiga_listar','formiga_ajuda','cancelar','start'])
-const csv=v=>'"'+String(v??'').replace(/^[=+@\-\t\r\n]/,"'$&").replaceAll('"','""')+'"'
 export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=summarizeAI,poll=true}={}){
  const state={status:'Desligado',notify:async()=>{},close:()=>{},handle:async()=>{}}
  const token=config.TELEGRAM_TOKEN
@@ -40,7 +40,7 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
    if(name==='cancelar'){sessions.delete(user);return await send(chat,'Resposta cancelada.',{reply_markup:{remove_keyboard:true}})}
    const s=sessions.get(user)
    if(s&&Date.now()-s.time>1800000)sessions.delete(user)
-   if(sessions.has(user)&&(!name||name==='pular')){
+   if(sessions.has(user)&&(!name||name==='pular'||!Object.hasOwn(descriptions,name))){
     const q=s.form.questions[s.answers.length]
     let value;try{value=validateAnswer(q,name==='pular'?'':m.text)}catch(e){return await send(chat,e.publicMessage||'Resposta inválida.')}
     s.answers.push(value);s.time=Date.now()
@@ -63,12 +63,12 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
     case 'formiga_criar':{const [title,label]=arg.split('|').map(x=>x.trim());const f=await db.save({title,active:false,questions:[{label,type:'text'}]});return await send(chat,'Rascunho: '+f.id)}
     case 'formiga_ia':{const f=await db.save(await aiDraft(arg));return await send(chat,'Rascunho: '+f.id)}
     case 'formiga_resumo':await get();return await send(chat,await aiSummary(await db.responses(id,30)))
-    case 'formiga_exportar':{await get();const format=rest[0];if(!['json','csv'].includes(format))throw Error('Use ID json ou ID csv.');const rows=[];for(let offset=0;offset<10000;offset+=100){const batch=await db.responses(id,100,offset);rows.push(...batch);if(batch.length<100)break}const data=format==='json'?JSON.stringify(rows,null,2):['id,data,origem,pergunta,resposta',...rows.flatMap(r=>r.answers.map(a=>[r.id,r.created,r.source,a.question,a.value].map(csv).join(',')))].join('\n');if(Buffer.byteLength(data)>20e6)throw Error('Exportação muito grande.');const body=new FormData();body.set('chat_id',String(chat));body.set('document',new Blob([data]),'formiga.'+format);return await api('sendDocument',body,true)}
+    case 'formiga_exportar':{await get();const format=rest[0];if(!['json','csv'].includes(format))throw Error('Use ID json ou ID csv.');const rows=[];for(let offset=0;offset<10000;offset+=100){const batch=await db.responses(id,100,offset);rows.push(...batch);if(batch.length<100)break}const data=format==='json'?JSON.stringify(rows,null,2):['id,data,origem,pergunta,resposta',...rows.flatMap(r=>r.answers.map(a=>[r.id,r.created,r.source,a.question,a.value].map(csvCell).join(',')))].join('\n');if(Buffer.byteLength(data)>20e6)throw Error('Exportação muito grande.');const body=new FormData();body.set('chat_id',String(chat));body.set('document',new Blob([data]),'formiga.'+format);return await api('sendDocument',body,true)}
     case 'formiga_publicar':{const f=await get();if(!config.TELEGRAM_CHAT_ID)throw Error('Configure o chat de notificações.');if(!f.active){const next=await db.save({...f,active:true},id);saveRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await send(config.TELEGRAM_CHAT_ID,f.title+'\nResponda no privado: /formiga '+id+(state.username?'\nhttps://t.me/'+state.username:''));return await send(chat,'Publicado.')}
     case 'formiga_fechar':{const f=await get();const next=await db.save({...f,active:false},id);saveRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r));return await send(chat,'Formulário fechado.')}
     case 'formiga_status':return await send(chat,'Telegram: '+state.status+' | Banco: '+db.kind+' | IA: '+(aiSettings().active||'desativada'))
     case 'formiga_config':return await send(chat,'Chat: '+(config.TELEGRAM_CHAT_ID||'não configurado')+' | Administradores: '+admins.size+' | Altere credenciais no painel local.')
-    case 'formiga_regra':{const f=await get();const [question,answer,confirm]=rest.join(' ').split('|').map(x=>x.trim());const q=Number(question);if(!Number.isInteger(q)||!f.questions[q-1]||!answer||confirm!=='confirmar')throw Error('Use ID número|resposta|confirmar.');validateAnswer(f.questions[q-1],answer);const rows=rules();if(rows.length>=100)throw Error('Limite de regras.');const r={id:randomUUID(),formId:id,revision:f.revision,question:q,answer};rows.push(r);saveRules(rows);return await send(chat,'Regra de advertência: '+r.id)}
+    case 'formiga_regra':{const f=await get();const [question,answer,confirm]=rest.join(' ').split('|').map(x=>x.trim());const q=Number(question);if(!Number.isInteger(q)||!f.questions[q-1]||!answer||confirm!=='confirmar')throw Error('Use ID número|resposta|confirmar.');const normalized=validateAnswer(f.questions[q-1],answer);const rows=rules();if(rows.length>=100)throw Error('Limite de regras.');const r={id:randomUUID(),formId:id,revision:f.revision,question:q,answer:normalized};rows.push(r);saveRules(rows);return await send(chat,'Regra de advertência: '+r.id)}
     case 'formiga_regras':await get();return await send(chat,JSON.stringify(rules().filter(r=>r.formId===id),null,2))
     case 'formiga_regra_remover':saveRules(rules().filter(r=>r.id!==id));return await send(chat,'Regra removida.')
     default:return await send(chat,'Use /formiga_ajuda.')

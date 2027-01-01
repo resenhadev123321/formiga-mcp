@@ -15,8 +15,8 @@ test('Comandos administrativos, exportação, publicação e regras',async t=>{
  const role={id:'500',editable:true,permissions:{bitfield:0n}}
  const member={id:'301',user:{bot:false},permissions:{has:()=>false},manageable:true,moderatable:true,roles:{add:async()=>added++,remove:async()=>removed++},timeout:async()=>timed++}
  const guild={id:'100',ownerId:'999',members:{fetch:async()=>member},roles:{fetch:async()=>role}}
- const state={status:'Conectado'}
- const run=async(n,values={})=>{output=null;await extraCommand({commandName:n,user:{id:'300'},guildId:'100',guild,options:{getString:k=>values[k]??null,getInteger:k=>values[k]??null,getBoolean:k=>values[k]??null,getRole:()=>role,getChannel:()=>({guildId:'100',isTextBased:()=>true,send:async()=>posted=true})},reply:async v=>{attachment=v.files?.[0];output=v.content},deferReply:async()=>{},editReply:async v=>output=v.content??v},db,state,async v=>output=v);return output}
+ const state={status:'Conectado',getPublicUrl:()=> 'https://connected-ant.trycloudflare.com'}
+ const run=async(n,values={})=>{output=null;await extraCommand({commandName:n,user:{id:'300'},guildId:'100',guild,options:{getString:k=>values[k]??null,getInteger:k=>values[k]??null,getBoolean:k=>values[k]??null,getRole:()=>role,getChannel:()=>({guildId:'100',isTextBased:()=>true,send:async msg=>posted=msg.content})},reply:async v=>{attachment=v.files?.[0];output=v.content},deferReply:async()=>{},editReply:async v=>output=v.content??v},db,state,async v=>output=v);return output}
  assert.equal(commands.length,15)
  assert.match(await run('formiga-ajuda'),/formiga-regra/)
  assert.match(await run('formiga-listar'),/Teste/)
@@ -25,7 +25,7 @@ test('Comandos administrativos, exportação, publicação e regras',async t=>{
  assert.match(await run('formiga-config'),/Administradores/)
  await run('formiga-exportar',{id:f.id,formato:'csv'});assert.match(attachment.attachment.toString(),/sim/)
  await run('formiga-exportar',{id:f.id,formato:'json'});assert.equal(JSON.parse(attachment.attachment)[0].answers[0].value,'sim')
- await run('formiga-publicar',{id:f.id});assert.ok(posted)
+ await run('formiga-publicar',{id:f.id});assert.ok(posted.includes('https://connected-ant.trycloudflare.com/f/'+f.id))
  for(const acao of ['cargo','remover-cargo','avisar','timeout'])assert.match(await run('formiga-regra',{id:f.id,pergunta:1,resposta:'sim',acao,minutos:5,confirmar:true}),/Regra criada/)
  assert.throws(()=>addRule(f,{question:1,answer:'sim',action:'timeout',minutes:5}),/Confirme/)
  const results=await applyRules({guild,user:{id:'301'}},f,row)

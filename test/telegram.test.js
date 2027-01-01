@@ -24,6 +24,8 @@ test('Telegram: comandos, formulário, autorização, exportação, regras e not
  assert.match((await run('errado',2)).text,/opções/)
  await run('Sim',2);await run('/pular',2)
  assert.equal((await db.responses(f.id))[0].source,'telegram')
+ await run('/formiga '+f.id,2);await run('Sim',2);await run('/caminho',2)
+ assert.equal((await db.responses(f.id))[0].answers[1].value,'/caminho')
  assert.ok(calls.some(c=>c.body.text?.includes('Aviso:')))
  assert.equal(calls.at(-1).body.chat_id,'-100')
  assert.match((await run('/formiga_dados '+f.id)).text,/Sim/)

@@ -1,0 +1,9 @@
+*
+!package.json
+!package-lock.json
+!server.js
+!cloud.js
+!src/
+!src/**
+!public/
+!public/**

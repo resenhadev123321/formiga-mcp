@@ -95,3 +95,40 @@ test('Updater: blocks redirects to untrusted hosts',async()=>{
   fs.rmSync(dir,{recursive:true,force:true})
  }
 })
+
+test('Updater rejects wrong architecture, clears stale release after failed check and handles Windows launcher failure',async()=>{
+ const {EventEmitter}=await import('node:events')
+ const dir=fs.mkdtempSync(path.join(os.tmpdir(),'formiga-upd-win-'))
+ try{
+  const exe=path.join(dir,'Formiga.exe'),updatesDir=path.join(dir,'updates')
+  fs.writeFileSync(exe,'original')
+  const version='9.0.0',name='Formiga-MCP-'+version+'-x64.exe',payload=Buffer.from('verified bytes')
+  const hash=createHash('sha256').update(payload).digest('hex')
+  const base='https://github.com/resenhadev123321/formiga-mcp/releases/download/v'+version+'/'
+  const sum='SHA256SUMS-'+version+'.txt'
+  let invalid=false
+  const request=async url=>{
+   if(url.endsWith('/releases/latest'))return invalid?mockResponse('',503):mockResponse({tag_name:'v'+version,assets:[
+    {name:'Formiga-MCP-'+version+'-arm64.exe',browser_download_url:base+'wrong.exe'},
+    {name,browser_download_url:base+name},{name:sum,browser_download_url:base+sum}
+   ]})
+   if(url.endsWith(sum))return mockResponse(hash+'  '+name)
+   if(url.endsWith(name))return mockResponse(payload)
+   throw Error('unexpected asset')
+  }
+  let exited=false
+  const u=updater({currentVersion:'0.7.0',platform:'win32',arch:'x64',portableExe:exe,updatesDir,request,autoCheck:false,onExit:()=>{exited=true},spawn:()=>{
+   const child=new EventEmitter();queueMicrotask(()=>child.emit('error',Error('not installed')));return child
+  }})
+  assert.equal((await u.check()).assetName,name)
+  await assert.rejects(u.install(),/instalador do Windows/)
+  assert.equal(exited,false)
+  assert.equal(fs.readFileSync(exe,'utf8'),'original')
+  assert.deepEqual(fs.readdirSync(dir).sort(),['Formiga.exe','updates'])
+  assert.deepEqual(fs.readdirSync(updatesDir),[])
+  invalid=true
+  assert.equal((await u.check()).available,false)
+  await assert.rejects(u.install(),/GitHub/)
+  u.close()
+ }finally{fs.rmSync(dir,{recursive:true,force:true})}
+})

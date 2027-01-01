@@ -52,16 +52,16 @@ export function parseChecksums(text){
  return map
 }
 
-function selectAsset(assets,platform,arch){
- if(!Array.isArray(assets))return null
- if(platform==='linux'&&arch==='x64')return assets.find(a=>/\.AppImage$/i.test(a.name))||null
- if(platform==='win32'&&arch==='x64')return assets.find(a=>/-x64\.exe$/i.test(a.name))||assets.find(a=>/\.exe$/i.test(a.name))||null
+function selectAsset(assets,platform,arch,tag){
+ if(!Array.isArray(assets)||arch!=='x64')return null
+ const filename=platform==='linux'?'Formiga-MCP-'+tag+'-x86_64.AppImage':platform==='win32'?'Formiga-MCP-'+tag+'-x64.exe':null
+ if(filename)return assets.find(a=>a?.name===filename)||null
  return null
 }
 
-function selectChecksumAsset(assets){
+function selectChecksumAsset(assets,tag){
  if(!Array.isArray(assets))return null
- return assets.find(a=>/^SHA256SUMS.*\.txt$/i.test(a.name))||null
+ return assets.find(a=>a?.name==='SHA256SUMS-'+tag+'.txt')||assets.find(a=>a?.name==='SHA256SUMS.txt')||null
 }
 
 export function updater(options={}){
@@ -69,6 +69,7 @@ export function updater(options={}){
  if(!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo))throw Error('Repositório GitHub inválido.')
  const currentVersion=options.currentVersion||pkg.version
  const request=options.request||fetch
+ const spawnFn=options.spawn||spawn
  const platform=options.platform||process.platform
  const arch=options.arch||process.arch
  const updatesDir=options.updatesDir||path.join(home,'updates')
@@ -127,8 +128,8 @@ export function updater(options={}){
    if(rel.draft||rel.prerelease)fail('Nenhuma versão estável encontrada.',404)
    const tag=String(rel.tag_name||'').replace(/^v/i,'')
    if(!parseVersion(tag))fail('Versão inválida recebida do GitHub.',502)
-   const asset=selectAsset(rel.assets,platform,arch)
-   const checksum=selectChecksumAsset(rel.assets)
+   const asset=selectAsset(rel.assets,platform,arch,tag)
+   const checksum=selectChecksumAsset(rel.assets,tag)
    state.latest=tag
    state.available=compareVersions(tag,state.current)>0
    state.releaseUrl=typeof rel.html_url==='string'&&rel.html_url.startsWith('https://github.com/'+repo+'/')?rel.html_url:'https://github.com/'+repo+'/releases/tag/v'+tag
@@ -140,6 +141,7 @@ export function updater(options={}){
    state.status=state.available?'available':'up-to-date'
    return snapshot()
   }catch(e){
+   state.latest=null;state.available=false;state.assetName='';state.assetUrl='';state.checksumUrl=''
    state.status='error'
    state.error=e.publicMessage||'Falha ao verificar atualizações no GitHub.'
    return snapshot()
@@ -151,6 +153,8 @@ export function updater(options={}){
  async function install(){
   if(busy)fail('Atualização em andamento.',409)
   if(!state.available||!state.latest)await check()
+  if(busy)fail('Atualização em andamento.',409)
+  if(state.status==='error'&&!state.available)fail(state.error,502)
   if(!state.available)fail('Você já está na versão mais recente.')
   if(!state.assetUrl||!state.assetName)fail('Nenhum instalador compatível encontrado nesta release.',404)
   if(!state.checksumUrl)fail('Arquivo SHA256SUMS ausente na release. Atualização cancelada por segurança.',502)
@@ -161,7 +165,9 @@ export function updater(options={}){
   try{
    const sumRes=await safeFetch(state.checksumUrl,request)
    if(!sumRes.ok)fail('Falha ao baixar SHA256SUMS da release.',502)
-   const sums=parseChecksums(await sumRes.text())
+   const sumText=await sumRes.text()
+   if(sumText.length>1024*1024)fail('Arquivo SHA256SUMS muito grande.',502)
+   const sums=parseChecksums(sumText)
    const expectedHex=sums.get(state.assetName)
    if(!expectedHex)fail('Checksum SHA-256 não encontrado para '+state.assetName+'. Atualização cancelada.',502)
 
@@ -198,13 +204,14 @@ export function updater(options={}){
     fs.renameSync(tmpFile,appImage)
     tmpFile=''
     state.status='ready'
+    state.available=false
     state.savedPath=appImage
     if(onRestart)onRestart()
     return {...snapshot(),restarting:Boolean(onRestart)}
    }
 
    if(platform==='win32'&&portableExe){
-    const staged=portableExe+'.new'
+    const staged=portableExe+'.'+randomUUID()+'.new'
     fs.renameSync(tmpFile,staged)
     tmpFile=''
     const script=path.join(updatesDir,'apply-update-'+randomUUID()+'.ps1')
@@ -212,14 +219,19 @@ export function updater(options={}){
      'param([int]$TargetPid,[string]$Src,[string]$Dst)',
      'try { Wait-Process -Id $TargetPid -Timeout 30 -ErrorAction SilentlyContinue } catch {}',
      'Start-Sleep -Milliseconds 500',
-     'Move-Item -LiteralPath $Src -Destination $Dst -Force',
-     'Start-Process -FilePath $Dst',
-     'Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue'
+     'try { Move-Item -LiteralPath $Src -Destination $Dst -Force -ErrorAction Stop; Start-Process -FilePath $Dst -ErrorAction Stop } catch { exit 1 } finally { Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue }'
     ].join('\r\n')
-    fs.writeFileSync(script,ps,{flag:'wx',mode:0o600})
-    const child=spawn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',script,String(process.pid),staged,portableExe],{detached:true,stdio:'ignore'})
-    child.unref()
+    try{
+     fs.writeFileSync(script,ps,{flag:'wx',mode:0o600})
+     const child=spawnFn('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-File',script,String(process.pid),staged,portableExe],{detached:true,stdio:'ignore'})
+     await new Promise((resolve,reject)=>{child.once('spawn',resolve);child.once('error',reject)})
+     child.unref()
+    }catch{
+     fs.rmSync(staged,{force:true});fs.rmSync(script,{force:true})
+     fail('Não foi possível iniciar o instalador do Windows.',502)
+    }
     state.status='ready'
+    state.available=false
     state.savedPath=portableExe
     if(onExit)onExit()
     return {...snapshot(),restarting:Boolean(onExit)}
@@ -230,6 +242,7 @@ export function updater(options={}){
    fs.renameSync(tmpFile,dest)
    tmpFile=''
    state.status='ready'
+   state.available=false
    state.savedPath=dest
    return {...snapshot(),restarting:false}
   }catch(e){

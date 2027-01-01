@@ -2,6 +2,7 @@ import express from 'express'
 import dotenv from 'dotenv'
 import path from 'node:path'
 import fs from 'node:fs'
+import {isIP} from 'node:net'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {scrypt,timingSafeEqual,randomUUID} from 'node:crypto'
 import {promisify} from 'node:util'
@@ -13,6 +14,7 @@ import {discord} from './src/discord.js'
 import {aiSettings,saveAI,testAI,draftAI} from './src/ai.js'
 import {updater} from './src/updater.js'
 import {cloudflareTunnel} from './src/tunnel.js'
+import {validateCloudSettings} from './src/cloud-config.js'
 const assets=fileURLToPath(new URL('./public/',import.meta.url))
 const derive=promisify(scrypt)
 const passwordFile=path.join(home,'admin.json')
@@ -24,7 +26,8 @@ async function login(password,setup){
   if(password.length<10)fail('Use pelo menos 10 caracteres.')
   const salt=secret()
   const hash=(await derive(password,salt,64)).toString('hex')
-  fs.writeFileSync(passwordFile,JSON.stringify({salt,hash}),{mode:0o600,flag:'wx'})
+  try{fs.writeFileSync(passwordFile,JSON.stringify({salt,hash}),{mode:0o600,flag:'wx'})}
+  catch(e){if(e.code==='EEXIST')fail('Senha já definida.',409);throw e}
   return
  }
  if(!configured())fail('Crie a senha inicial.')
@@ -39,7 +42,7 @@ function base(){
  a.use((req,res,next)=>{
   const embed=req.path.startsWith('/f/')
   res.set({'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors "+(embed?'*':"'none'")})
-  if(req.method!=='GET'&&!req.is('application/json'))fail('Envie JSON.',415)
+  if(!['GET','HEAD'].includes(req.method)&&!req.is('application/json'))fail('Envie JSON.',415)
   next()
  })
  a.use(express.json({limit:'400kb',strict:true}))
@@ -47,9 +50,10 @@ function base(){
 }
 function limit(n,clientIp){
  const hits=new Map()
- setInterval(()=>hits.clear(),60000).unref()
+ let windowStart=Date.now()
  return (req,res,next)=>{
-  const ip=clientIp?clientIp(req):req.socket.remoteAddress
+  if(Date.now()-windowStart>=60000){hits.clear();windowStart=Date.now()}
+  const ip=(clientIp?clientIp(req):req.socket.remoteAddress)||'unknown'
   if(!hits.has(ip)&&hits.size>=10000)fail('Servidor ocupado.',429)
   hits.set(ip,(hits.get(ip)||0)+1)
   if(hits.get(ip)>n)fail('Aguarde um minuto para tentar novamente.',429)
@@ -60,31 +64,110 @@ function finish(a){
  a.use((req,res)=>res.status(404).json({error:'Rota indisponível.'}))
  a.use((err,req,res,next)=>{
   if(!err.publicMessage)console.error('Falha:',err.code||err.name)
-  res.status(err.status||500).json({error:err.publicMessage||'Não foi possível concluir. Confira a configuração e tente novamente.'})
+  if(res.headersSent)return next(err)
+  res.status(Number.isInteger(err.status)&&err.status>=400&&err.status<=599?err.status:500).json({error:err.publicMessage||'Não foi possível concluir. Confira a configuração e tente novamente.'})
  })
 }
 async function listen(a,port,host){
  return new Promise((resolve,reject)=>{const s=a.listen(port,host,err=>err?reject(err):resolve(s));s.requestTimeout=30000;s.headersTimeout=10000;s.maxHeadersCount=100;s.on('error',reject)})
 }
+// Both desktop and cloud serve exactly the same public routes, never admin APIs.
+function intake(a,getDb,submit,clientIp){
+ a.get('/f/:id',(req,res)=>res.sendFile('index.html',{root:assets}))
+ a.use('/assets',express.static(assets,{index:false}))
+ a.get('/form/:id',limit(180,clientIp),async(req,res)=>{
+  const f=await getDb().resolveForm(req.params.id)
+  if(!f?.active)fail('Formulário fechado ou indisponível.',404)
+  res.json(f)
+ })
+ a.post('/form/:id',limit(60,clientIp),async(req,res)=>{
+  await submit(req.params.id,req.body,'web')
+  res.status(201).json({ok:true})
+ })
+}
+export async function startCloud({port=Number(cfg.PORT||8080),host='0.0.0.0',trustedProxies=cfg.CLOUD_TRUST_PROXY||''}={}){
+ const cloudOrigin=validateCloudSettings(cfg)
+ // Only explicitly trusted reverse proxies may supply forwarded IP addresses.
+ const proxyList=String(trustedProxies).split(',').map(x=>x.trim()).filter(Boolean)
+ for(const entry of proxyList){
+  const [address,bits,...extra]=entry.split('/')
+  const family=isIP(address)
+  if(!family||extra.length||bits!==undefined&&(!/^\d+$/.test(bits)||Number(bits)<1||Number(bits)>(family===4?32:128)))fail('CLOUD_TRUST_PROXY deve conter IPs ou redes CIDR confiáveis.')
+ }
+ if(!Number.isInteger(port)||port<0||port>65535)fail('Porta de hospedagem inválida.')
+
+ const db=await openStore('postgres',cfg.DATABASE_URL)
+ const bot=discord(db,{...cfg},{getPublicUrl:()=>cloudOrigin}),tg=telegram(db,{config:{...cfg}})
+ const a=base()
+ if(proxyList.length)a.set('trust proxy',proxyList)
+ const clientIp=req=>req.ip
+ a.get('/health',limit(180,clientIp),async(req,res)=>{
+  await db.ping()
+  res.json({service:'formiga-mcp',status:'ok'})
+ })
+ intake(a,()=>db,async(id,body,source)=>{
+  const row=await db.submit(id,body,source)
+  void bot.notify(row);void tg.notify(row)
+ },clientIp)
+ finish(a)
+ let server,closing=false
+ async function close(){
+  if(closing)return
+  closing=true
+  void bot.close();tg.close()
+  const stopped=server&&new Promise(resolve=>server.close(resolve))
+  server?.closeAllConnections()
+  await stopped
+  await db.close()
+ }
+ try{server=await listen(a,port,host)}catch(e){await close();throw e}
+ return {port:server.address().port,close}
+}
+function normalizePublicOrigin(value){
+ let u
+ try{u=new URL(value)}catch{fail('URL inválida.')}
+ if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('Use somente a origem HTTP ou HTTPS pública.')
+ return u.origin
+}
 export async function start(options={}){
- let db=await openStore()
- let bot=discord(db,{...cfg})
- let tg=telegram(db,{config:{...cfg}})
- const upd=updater({autoCheck:options.autoUpdate??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_UPDATE!=='off'),onRestart:options.onUpdateRestart,onExit:options.onUpdateExit})
  const autoTunnel=options.autoTunnel??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_TUNNEL!=='off')
- let tunnelWanted=autoTunnel&&!cfg.PUBLIC_URL
+ const hostingMode=()=>cfg.HOSTING_MODE|| (cfg.PUBLIC_URL?'custom':autoTunnel?'tunnel':'local')
+ const cloudMode=()=>hostingMode()==='cloud'
+ if(cfg.HOSTING_MODE&&!['local','tunnel','custom','cloud'].includes(cfg.HOSTING_MODE))fail('Modo de hospedagem inválido.')
+ if(cloudMode())applyConfig({PUBLIC_URL:validateCloudSettings(cfg)})
+ else if(['local','tunnel'].includes(cfg.HOSTING_MODE)&&cfg.PUBLIC_URL)applyConfig({PUBLIC_URL:''})
+ else if(cfg.PUBLIC_URL)applyConfig({PUBLIC_URL:normalizePublicOrigin(cfg.PUBLIC_URL)})
+ else if(cfg.HOSTING_MODE==='custom')fail('Informe a URL pública.')
+ let db=await openStore()
+ const botConfig=()=>cloudMode()?{...cfg,DISCORD_TOKEN:'',TELEGRAM_TOKEN:''}:{...cfg}
+ let bot=discord(db,botConfig(),{getPublicUrl:()=>activePublicUrl()})
+ let tg=telegram(db,{config:botConfig()})
+ const upd=updater({autoCheck:options.autoUpdate??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_UPDATE!=='off'),onRestart:options.onUpdateRestart,onExit:options.onUpdateExit})
+ let tunnelWanted=hostingMode()==='tunnel'
  let publicServer,tunnelServer,adminServer,closing=false,saving=false
  const tun=options.tunnel||cloudflareTunnel({
   enabled:tunnelWanted,
   reconnect:true,
-  onUrl:async url=>{await db.syncTunnelUrls(url)}
+  onUrl:async url=>{if(tunnelWanted&&!cfg.PUBLIC_URL&&!cloudMode())await syncActiveUrls()}
  })
  const tunnelStatus=()=>({...tun.status(),wanted:tunnelWanted})
- const activePublicUrl=()=>cfg.PUBLIC_URL?publicUrl:(tun.status().url||publicUrl)
+ const hostingStatus=()=>({mode:hostingMode(),url:cfg.PUBLIC_URL||''})
+ const activePublicUrl=()=>cfg.PUBLIC_URL?publicUrl:(tunnelWanted&&tun.status().url||publicUrl)
+ let urlWork=Promise.resolve()
+ function syncActiveUrls(all=false,previous=''){
+  const store=db
+  const task=urlWork.then(()=>{
+   if(closing||store!==db)return
+   return store.syncTunnelUrls(activePublicUrl(),all&&cloudMode(),previous)
+  })
+  urlWork=task.catch(()=>console.warn('Falha ao atualizar URLs públicas.'))
+  return task
+ }
+
  const tunnelClientIp=req=>{
   const raw=req.socket.remoteAddress
   const cf=req.headers['cf-connecting-ip']
-  if(typeof cf==='string'&&cf&&tun.status().status==='connected'&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(raw))return cf.split(',')[0].trim()
+  if(typeof cf==='string'&&isIP(cf.trim())&&tun.status().status==='connected'&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(raw))return cf.trim()
   return raw
  }
  const admin=base(),phone=base(),sessions=new Map()
@@ -93,7 +176,7 @@ export async function start(options={}){
  const cookie=req=>req.headers.cookie?.match(/(?:^|; )formiga=([a-f0-9]{64})(?:;|$)/)?.[1]
  const authorized=req=>sessions.get(cookie(req))>now()
  admin.use((req,res,next)=>{
-  if(req.headers.host!==new URL(origin).host||req.method!=='GET'&&req.headers.origin!==origin)fail('Origem não autorizada.',403)
+  if(req.headers.host!==new URL(origin).host||!['GET','HEAD'].includes(req.method)&&req.headers.origin!==origin)fail('Origem não autorizada.',403)
   next()
  })
  admin.get('/',(req,res)=>res.sendFile('index.html',{root:assets}))
@@ -116,22 +199,9 @@ export async function start(options={}){
    void tg.notify(row)
   }
  }
- function intake(a,clientIp){
-  a.get('/f/:id',(req,res)=>res.sendFile('index.html',{root:assets}))
-  a.use('/assets',express.static(assets,{index:false}))
-  a.get('/form/:id',limit(180,clientIp),async(req,res)=>{
-   const f=await db.resolveForm(req.params.id)
-   if(!f?.active)fail('Formulário fechado ou indisponível.',404)
-   res.json(f)
-  })
-  a.post('/form/:id',limit(60,clientIp),async(req,res)=>{
-   await submit(req.params.id,req.body,'web')
-   res.status(201).json({ok:true})
-  })
- }
- intake(admin)
+ intake(admin,()=>db,submit)
  admin.use('/api',(req,res,next)=>{if(!authorized(req))fail('Faça login novamente.',401);next()})
- const configKeys=['STORE','DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS']
+ const configKeys=['HOSTING_MODE','STORE','DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS']
  const secretKeys=new Set(['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'])
  function readEnvConfig(){
   const raw=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):''
@@ -170,20 +240,27 @@ export async function start(options={}){
   const changes={}
   const next={}
   for(const k of configKeys){
-   let v=values[k]??(k.startsWith('TELEGRAM_')?get(k):undefined)
+   let v=values[k]??(k==='HOSTING_MODE'||k.startsWith('TELEGRAM_')?get(k):undefined)
    if(k==='DATABASE_URL'&&typeof v==='string'&&v.trim())v=normalizeDbUrl(v)
    if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\\x00-\x1f\x7f]/.test(v))fail('Valor inválido: '+k)
    if(!v&&secretKeys.has(k)){next[k]=get(k);continue}
+   if(k==='HOSTING_MODE'&&!['','local','tunnel','custom','cloud'].includes(v))fail('Modo de hospedagem inválido.')
    if(k==='PUBLIC_PORT'&&v&&(!/^\d+$/.test(v)||Number(v)<1024||Number(v)>65535))fail('Porta inválida.')
-   if(k==='PUBLIC_URL'&&v){let u;try{u=new URL(v)}catch{fail('URL inválida.')}if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('Use somente a origem HTTP ou HTTPS pública.')}
+   if(k==='PUBLIC_URL'&&v)v=normalizePublicOrigin(v)
    next[k]=changes[k]=v
   }
   if(next.STORE==='postgres'&&!next.DATABASE_URL)fail('Informe a URL PostgreSQL.')
+  if(['local','tunnel'].includes(next.HOSTING_MODE))next.PUBLIC_URL=changes.PUBLIC_URL=''
+  if(next.HOSTING_MODE==='cloud'){
+   next.PUBLIC_URL=changes.PUBLIC_URL=validateCloudSettings(next)
+   next.PUBLIC_PORT=changes.PUBLIC_PORT=''
+  }
+  if(next.HOSTING_MODE==='custom'&&!next.PUBLIC_URL)fail('Informe a URL pública.')
   const changed=k=>next[k]!==String(cfg[k]||'')
   const replaceDb=next.STORE!==db.kind||(next.STORE==='postgres'&&changed('DATABASE_URL'))
-  const replacePort=changed('PUBLIC_PORT')
-  const replaceDiscord=replaceDb||configKeys.some(k=>k.startsWith('DISCORD_')&&changed(k))
-  const replaceTelegram=replaceDb||configKeys.some(k=>k.startsWith('TELEGRAM_')&&changed(k))
+  const replacePort=changed('PUBLIC_PORT')||(cloudMode()&&next.HOSTING_MODE!=='cloud'&&Boolean(next.PUBLIC_PORT))
+  const replaceDiscord=replaceDb||changed('HOSTING_MODE')||configKeys.some(k=>k.startsWith('DISCORD_')&&changed(k))
+  const replaceTelegram=replaceDb||changed('HOSTING_MODE')||configKeys.some(k=>k.startsWith('TELEGRAM_')&&changed(k))
   let candidate,listener
   saving=true
   try{
@@ -205,17 +282,17 @@ export async function start(options={}){
    const temp=envFile+'.'+randomUUID()
    try{fs.writeFileSync(temp,output,{mode:0o600,flag:'wx'});fs.renameSync(temp,envFile)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
 
-   const previous=db,wasCustom=Boolean(cfg.PUBLIC_URL)
+   const previous=db,previousMode=hostingMode(),previousOrigin=activePublicUrl(),wasCustom=Boolean(cfg.PUBLIC_URL)
    applyConfig(next)
    if(candidate){db=candidate;candidate=null}
    if(replacePort){publicServer?.close();publicServer=listener;listener=null}
-   if(replaceDiscord){void bot.close();bot=discord(db,{...cfg})}
-   if(replaceTelegram){tg.close();tg=telegram(db,{config:{...cfg}})}
-   if(replaceDb)void previous.close()
-   if(!wasCustom&&cfg.PUBLIC_URL){tunnelWanted=false;tun.stop()}
-   if(wasCustom&&!cfg.PUBLIC_URL&&autoTunnel){tunnelWanted=true;void ensureTunnelIfAuto()}
-   if(replaceDb&&tun.status().url&&!cfg.PUBLIC_URL){
-    try{await db.syncTunnelUrls(tun.status().url)}catch{console.warn('Falha ao atualizar URLs do túnel.')}
+   if(replaceDiscord){void bot.close();bot=discord(db,botConfig(),{getPublicUrl:()=>activePublicUrl()})}
+   if(replaceTelegram){tg.close();tg=telegram(db,{config:botConfig()})}
+   if(replaceDb)void previous.close().catch(()=>console.warn('Falha ao encerrar banco anterior.'))
+   if(hostingMode()!=='tunnel'&&(cfg.HOSTING_MODE||cfg.PUBLIC_URL||previousMode!==hostingMode())){tunnelWanted=false;tun.stop()}
+   else if(hostingMode()==='tunnel'&&(previousMode!=='tunnel'||wasCustom)){tunnelWanted=true;void ensureTunnelIfAuto()}
+   if(cloudMode()||previousOrigin!==activePublicUrl()||previousMode!==hostingMode()||replaceDb){
+    try{await syncActiveUrls(cloudMode(),previousOrigin)}catch{}
    }
   }finally{
    saving=false
@@ -232,15 +309,15 @@ export async function start(options={}){
  admin.post('/api/update/install',limit(3),async(req,res)=>res.json(await upd.install()))
  // The tunnel always targets its own loopback listener. Changing PUBLIC_PORT
  // or switching databases must not restart cloudflared or change its URL.
- function listenForms(port,host){
+ function listenForms(port,host,forTunnel=false){
   const formsOnly=base()
-  intake(formsOnly,tunnelClientIp);finish(formsOnly)
+  intake(formsOnly,()=>db,submit,forTunnel?tunnelClientIp:undefined);finish(formsOnly)
   return listen(formsOnly,port,host)
  }
  let opening
  async function tunnelPort(){
   if(!tunnelServer){
-   opening??=listenForms(0,'127.0.0.1').finally(()=>{opening=null})
+   opening??=listenForms(0,'127.0.0.1',true).finally(()=>{opening=null})
    tunnelServer=await opening
   }
   if(closing){tunnelServer.close();fail('Servidor encerrado.',503)}
@@ -256,13 +333,21 @@ export async function start(options={}){
   a.post('/api/ai/test',limit(5),async(req,res)=>res.json(await testAI(req.body)))
   a.post('/api/ai/draft',limit(5),async(req,res)=>res.json(await draftAI(req.body?.prompt)))
   a.get('/api/tunnel',(req,res)=>res.json(tunnelStatus()))
-  a.post('/api/tunnel/start',limit(6),async(req,res)=>{tunnelWanted=true;const p=await tunnelPort();res.json(tunnelWanted?await tun.start(p):tun.status())})
-  a.post('/api/tunnel/stop',limit(10),(req,res)=>{tunnelWanted=false;res.json(tun.stop())})
-  a.get('/api/overview',async(req,res)=>{const current=db;const [forms,urls]=await Promise.all([current.forms(),current.urls()]);res.json({forms,urls,store:current.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl:activePublicUrl(),tunnel:tunnelStatus(),ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})})})
-  a.post('/api/forms',async(req,res)=>{await ensureTunnelIfAuto();res.json(await db.save(req.body))})
+  a.post('/api/tunnel/start',limit(6),async(req,res)=>{if(cloudMode()||cfg.HOSTING_MODE==='local'||cfg.PUBLIC_URL)fail('Altere o modo de hospedagem antes de iniciar o túnel.',409);tunnelWanted=true;const p=await tunnelPort();res.json(tunnelWanted?await tun.start(p):tun.status())})
+  a.post('/api/tunnel/stop',limit(10),async(req,res)=>{const previous=activePublicUrl();tunnelWanted=false;const status=tun.stop();if(previous!==activePublicUrl())try{await syncActiveUrls(false,previous)}catch{};res.json(status)})
+  a.get('/api/overview',async(req,res)=>{const current=db;const [forms,urls]=await Promise.all([current.forms(),current.urls()]);if(db!==current)fail('Banco em atualização. Tente novamente.',409);res.json({forms,urls,store:current.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl:activePublicUrl(),hosting:hostingStatus(),tunnel:tunnelStatus(),ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})})})
+  a.post('/api/forms',async(req,res)=>{void ensureTunnelIfAuto();res.json(await db.save(req.body))})
   a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
   a.get('/api/urls',async(req,res)=>res.json(await db.urls(String(req.query.formId||''))))
-  a.post('/api/urls',limit(60),async(req,res)=>{await ensureTunnelIfAuto();res.status(201).json(await db.createUrl(String(req.body?.formId||''),activePublicUrl(),String(req.body?.slug||'')))})
+  a.post('/api/urls',limit(60),async(req,res)=>{
+   void ensureTunnelIfAuto()
+   const store=db,base=activePublicUrl()
+   const row=await store.createUrl(String(req.body?.formId||''),base,String(req.body?.slug||''))
+   if(store===db&&base!==activePublicUrl()){
+    try{await syncActiveUrls(cloudMode(),base);row.url=activePublicUrl()+'/f/'+row.slug}catch{}
+   }
+   res.status(201).json(row)
+  })
   a.post('/api/urls/delete',limit(60),async(req,res)=>res.json(await db.deleteUrl(String(req.body?.slug||''))))
   a.get('/api/responses',async(req,res)=>res.json(await db.responses(String(req.query.id||''),req.query.limit,req.query.offset)))
  }
@@ -274,16 +359,17 @@ export async function start(options={}){
  async function close(){
   if(closing)return
   closing=true;tunnelWanted=false
-  tun.close();upd.close();link.stop();void bot.close();tg.close()
+  tun.close();upd.close();link.close();void bot.close();tg.close()
   for(const s of [adminServer,publicServer,tunnelServer]){s?.close();s?.closeAllConnections()}
   await db.close()
  }
  try{
   adminServer=await listen(admin,localPort,'127.0.0.1')
-  if(cfg.PUBLIC_PORT)publicServer=await listenForms(Number(cfg.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1')
+  if(!cloudMode()&&cfg.PUBLIC_PORT)publicServer=await listenForms(Number(cfg.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1')
   if(tunnelWanted)void ensureTunnelIfAuto()
+  else if(cfg.PUBLIC_URL)try{await syncActiveUrls(cloudMode())}catch{}
  }catch(e){await close();throw e}
- return {origin,publicUrl:activePublicUrl,tunnel:tun,keepRunning:()=>tunnelWanted||Boolean(publicServer&&cfg.PUBLIC_URL),close}
+ return {origin,publicUrl:activePublicUrl,tunnel:tun,keepRunning:()=>!cloudMode()&&(tunnelWanted||Boolean(publicServer&&cfg.PUBLIC_URL)),close}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const {origin}=await start()

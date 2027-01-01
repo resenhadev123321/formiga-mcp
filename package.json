@@ -1,7 +1,7 @@
 {
   "name": "formiga-mcp",
   "productName": "Formiga MCP",
-  "version": "0.6.1",
+  "version": "0.7.1",
   "description": "Formulários conversacionais privados para agentes de IA",
   "author": "Formiga MCP",
   "repository": "resenhadev123321/formiga-mcp",
@@ -18,6 +18,7 @@
   },
   "scripts": {
     "start": "node server.js",
+    "cloud": "node cloud.js",
     "desktop": "electron .",
     "mcp": "node mcp.js",
     "test": "node --test test/*.test.js",

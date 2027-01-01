@@ -39,3 +39,5 @@ main{margin-left:236px}header{padding:22px clamp(22px,5vw,70px);border-bottom:1p
 .database-secret button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:38px;color:var(--grey)}
 .database-secret button[aria-pressed=true]{color:var(--blue)}
 #cfg-status:empty{display:none}
+
+.hosting-settings{padding:18px;background:var(--paper);gap:14px}.hosting-settings h3{display:flex;align-items:center;gap:8px}.hosting-settings code{background:var(--white)}#cloud-help{gap:10px;border-top:1px solid var(--line);padding-top:14px}

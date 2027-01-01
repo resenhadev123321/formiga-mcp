@@ -8,7 +8,7 @@ import {fail} from './db.js'
 
 const ALLOWED_HOSTS=new Set(['github.com','objects.githubusercontent.com','release-assets.githubusercontent.com'])
 const MAX_BIN_BYTES=120*1024*1024
-const URL_RE=/https:\/\/[a-z0-9-]{3,63}\.trycloudflare\.com\b/i
+const URL_RE=/https:\/\/[a-z0-9-]{3,63}\.trycloudflare\.com(?=$|[\s|"'<>])/i
 
 function downloadAsset(platform,arch){
  if(platform==='linux'&&arch==='x64')return {name:'cloudflared',url:'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64'}
@@ -24,10 +24,10 @@ function assertAllowedUrl(raw){
  return u.href
 }
 
-async function safeFetch(url,request,maxRedirects=5){
+async function safeFetch(url,request,signal,maxRedirects=5){
  let current=assertAllowedUrl(url)
  for(let i=0;i<=maxRedirects;i++){
-  const res=await request(current,{method:'GET',headers:{'User-Agent':'Formiga-MCP-Tunnel'},redirect:'manual',signal:AbortSignal.timeout(120000)})
+  const res=await request(current,{method:'GET',headers:{'User-Agent':'Formiga-MCP-Tunnel'},redirect:'manual',signal:AbortSignal.any([signal,AbortSignal.timeout(120000)])})
   if([301,302,303,307,308].includes(res.status)){
    const loc=res.headers.get('location')
    if(!loc)fail('Redirecionamento inválido ao baixar cloudflared.',502)
@@ -89,7 +89,7 @@ export function cloudflareTunnel(options={}){
 
  let child=null
  let pending=null
- let generation=0,retry,attempts=0
+ let generation=0,retry,attempts=0,downloadController
  function reconnect(port,id){
   if(!options.reconnect||id!==generation||retry)return
   const delay=Math.min((options.retryMs||3000)*2**attempts++,60000)
@@ -110,7 +110,7 @@ export function cloudflareTunnel(options={}){
   }
  }
 
- async function ensureBinary(){
+ async function ensureBinary(signal){
   const existing=findBin()
   if(existing)return existing
   const asset=downloadAsset(platform,arch)
@@ -121,7 +121,8 @@ export function cloudflareTunnel(options={}){
   const dest=path.join(binDir,asset.name)
   const tmp=path.join(binDir,'.cloudflared-'+randomUUID()+'.tmp')
   try{
-   const res=await safeFetch(asset.url,request)
+   const res=await safeFetch(asset.url,request,signal)
+   signal.throwIfAborted()
    if(!res.ok||!res.body)fail('Falha ao baixar cloudflared (HTTP '+res.status+').',502)
    const len=Number(res.headers.get('content-length')||0)
    if(len>MAX_BIN_BYTES)fail('Binário do cloudflared excede o tamanho permitido.',502)
@@ -129,12 +130,15 @@ export function cloudflareTunnel(options={}){
    let written=0
    try{
     for await (const chunk of res.body){
+     signal.throwIfAborted()
      const buf=Buffer.isBuffer(chunk)?chunk:Buffer.from(chunk)
      written+=buf.length
      if(written>MAX_BIN_BYTES)fail('Binário do cloudflared excede o tamanho permitido.',502)
      fs.writeSync(fd,buf)
     }
    }finally{fs.closeSync(fd)}
+   signal.throwIfAborted()
+   if(!written||len>0&&!res.headers.get('content-encoding')&&len!==written)fail('Download incompleto do cloudflared.',502)
    if(platform!=='win32')fs.chmodSync(tmp,0o700)
    fs.renameSync(tmp,dest)
    return dest
@@ -146,6 +150,8 @@ export function cloudflareTunnel(options={}){
 
  function stop(){
   generation++
+  downloadController?.abort();downloadController=null
+  state.enabled=false
   clearTimeout(retry);retry=null;attempts=0
   pending=null
   if(child){
@@ -169,9 +175,12 @@ export function cloudflareTunnel(options={}){
 
   clearTimeout(retry);retry=null
   const id=++generation
+  state.enabled=true
+  const controller=new AbortController()
+  downloadController=controller
   pending=(async()=>{
    try{
-    const bin=await ensureBinary()
+    const bin=await ensureBinary(controller.signal)
     if(id!==generation)return snapshot()
     state.status='starting'
     state.error=''
@@ -195,12 +204,17 @@ export function cloudflareTunnel(options={}){
      const timer=setTimeout(()=>finish(Object.assign(new Error('Tempo esgotado ao iniciar o túnel Cloudflare.'),{publicMessage:'Tempo esgotado ao iniciar o túnel Cloudflare.'})),connectTimeoutMs)
      timer.unref()
 
-     const onData=chunk=>{
-      const found=extractTunnelUrl(chunk.toString('utf8'))
-      if(found)finish(null,found)
+     const readStream=()=>{
+      let tail=''
+      return chunk=>{
+       if(settled)return
+       tail=(tail+chunk.toString('utf8')).slice(-8192)
+       const found=extractTunnelUrl(tail)
+       if(found)finish(null,found)
+      }
      }
-     proc.stdout?.on('data',onData)
-     proc.stderr?.on('data',onData)
+     proc.stdout?.on('data',readStream())
+     proc.stderr?.on('data',readStream())
      proc.once('error',err=>finish(Object.assign(err,{publicMessage:'Não foi possível executar o cloudflared.'})))
      proc.once('exit',code=>{
       if(child!==proc||id!==generation){finish(null,'');return}
@@ -226,7 +240,7 @@ export function cloudflareTunnel(options={}){
     state.error=e.publicMessage||'Falha ao iniciar o túnel Cloudflare.'
     throw e
    }finally{
-    if(id===generation)pending=null
+    if(id===generation){pending=null;downloadController=null;if(!child&&state.status==='stopped'&&state.enabled)reconnect(port,id)}
    }
   })()
 
