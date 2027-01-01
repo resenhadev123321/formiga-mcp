@@ -81,8 +81,8 @@ public class MainActivity extends Activity {
    base="https://"+parts[0]+":"+parts[1];
    fingerprint=parts[2];
    body=new JSONObject().put("code",parts[3]).toString();
-  }else if(token==null||!route.matches("/api/(overview|ai(/(test|draft))?|responses[?a-zA-Z0-9=&-]*|forms(/[a-f0-9-]+)?|submit/[a-f0-9-]+)"))throw new IOException();
-  final String pin=fingerprint;
+  }else if(token==null||!route.matches("/api/(overview|ai(/(test|draft))?|responses[?a-zA-Z0-9=&-]*|forms(/[a-f0-9-]+)?|urls(/delete|[?a-zA-Z0-9=&-]*)?|submit/[a-f0-9-]+)"))throw new IOException();
+  final byte[] pinBytes=fingerprint.getBytes(StandardCharsets.US_ASCII);
   SSLContext ctx=SSLContext.getInstance("TLS");
   ctx.init(null,new TrustManager[]{new X509TrustManager(){
    public X509Certificate[] getAcceptedIssuers(){return new X509Certificate[0];}
@@ -92,7 +92,7 @@ public class MainActivity extends Activity {
      byte[] digest=MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded());
      StringBuilder hex=new StringBuilder();
      for(byte b:digest)hex.append(String.format(java.util.Locale.ROOT,"%02x",b&255));
-     if(!pin.equals(hex.toString()))throw new CertificateException();
+     if(!MessageDigest.isEqual(pinBytes,hex.toString().getBytes(StandardCharsets.US_ASCII)))throw new CertificateException();
     }catch(Exception e){throw new CertificateException(e);}
    }
   }},new SecureRandom());
@@ -113,8 +113,9 @@ public class MainActivity extends Activity {
     try(OutputStream out=c.getOutputStream()){out.write(body.getBytes(StandardCharsets.UTF_8));}
    }
    int status=c.getResponseCode();
-   String response;
-   try(InputStream input=status>=400?c.getErrorStream():c.getInputStream(); ByteArrayOutputStream output=new ByteArrayOutputStream()){
+   String response="{}";
+   InputStream raw=status>=400?c.getErrorStream():c.getInputStream();
+   if(raw!=null)try(InputStream input=raw; ByteArrayOutputStream output=new ByteArrayOutputStream()){
     byte[] buf=new byte[8192];int len;
     while((len=input.read(buf))!=-1){if(output.size()>16000000)throw new IOException();output.write(buf,0,len);}
     response=output.toString("UTF-8");

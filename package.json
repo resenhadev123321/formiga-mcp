@@ -1,10 +1,16 @@
 {
   "name": "formiga-mcp",
   "productName": "Formiga MCP",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Formulários conversacionais privados para agentes de IA",
   "author": "Formiga MCP",
+  "repository": "resenhadev123321/formiga-mcp",
   "license": "MIT",
+  "overrides": {
+    "tar": "^8.2.4",
+    "minimatch": "^11.0.33",
+    "semver": "^7.8.6"
+  },
   "type": "module",
   "main": "desktop.cjs",
   "engines": {

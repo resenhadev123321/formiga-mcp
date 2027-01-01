@@ -10,7 +10,9 @@ test('Security: origin, sessions, public isolation, malformed requests and rate 
  const pub='http://127.0.0.1:14888',origin=app.origin
  const post=(url,body,headers={})=>fetch(url,{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(body)})
  assert.equal((await fetch(pub+'/api/responses')).status,404)
+ assert.equal((await fetch(pub+'/api/update')).status,404)
  assert.equal((await fetch(origin+'/api/responses')).status,401)
+ assert.equal((await fetch(origin+'/api/update')).status,401)
  assert.equal((await post(origin+'/api/login',{password:'security-test-password'},{Origin:'https://example.org'})).status,403)
  const login=await post(origin+'/api/login',{password:'security-test-password'},{Origin:origin})
  assert.equal(login.status,200)

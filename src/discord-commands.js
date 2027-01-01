@@ -24,7 +24,7 @@ export const commands=[
 export const publicCommands=new Set(['formiga','formiga-listar','formiga-ajuda'])
 const file=()=>path.join(home,'discord-rules.json')
 export function rules(){return fs.existsSync(file())?JSON.parse(fs.readFileSync(file(),'utf8')):[]}
-function writeRules(rows){const tmp=file()+'.tmp';fs.writeFileSync(tmp,JSON.stringify(rows,null,2),{mode:0o600});fs.renameSync(tmp,file())}
+function writeRules(rows){const tmp=file()+'.'+crypto.randomUUID();try{fs.writeFileSync(tmp,JSON.stringify(rows,null,2),{flag:'wx',mode:0o600});fs.renameSync(tmp,file())}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}}
 export function addRule(f,input){
  if(!Number.isInteger(input.question)||!f.questions[input.question-1]||!input.answer?.trim()||!['cargo','remover-cargo','avisar','timeout'].includes(input.action))throw Error('Regra inválida.')
  if(input.confirm!==true)throw Error('Confirme a ação automática.')

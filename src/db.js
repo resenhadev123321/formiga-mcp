@@ -71,8 +71,7 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
    const res=fn(obj)
    if(write){
     const tmp=file+'.'+randomUUID()
-    fs.writeFileSync(tmp,JSON.stringify(obj,null,2),{mode:0o600})
-    fs.renameSync(tmp,file)
+    try{fs.writeFileSync(tmp,JSON.stringify(obj,null,2),{flag:'wx',mode:0o600});fs.renameSync(tmp,file)}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}
    }
    return res
   }finally{await release()}

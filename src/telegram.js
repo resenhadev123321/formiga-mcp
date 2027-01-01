@@ -16,7 +16,7 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
  const sessions=new Map(),busy=new Set(),controller=new AbortController()
  const ruleFile=path.join(home,'telegram-rules.json')
  const rules=()=>fs.existsSync(ruleFile)?JSON.parse(fs.readFileSync(ruleFile,'utf8')):[]
- const saveRules=r=>{const tmp=ruleFile+'.'+randomUUID();fs.writeFileSync(tmp,JSON.stringify(r),{mode:0o600});fs.renameSync(tmp,ruleFile)}
+ const saveRules=r=>{const tmp=ruleFile+'.'+randomUUID();try{fs.writeFileSync(tmp,JSON.stringify(r),{flag:'wx',mode:0o600});fs.renameSync(tmp,ruleFile)}finally{if(fs.existsSync(tmp))fs.unlinkSync(tmp)}}
  async function api(method,body={},multipart=false){
   const response=await request('https://api.telegram.org/bot'+token+'/'+method,{method:'POST',...(multipart?{body}:{headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),signal:AbortSignal.any([controller.signal,AbortSignal.timeout(40000)]),redirect:'error'})
   const result=await response.json()

@@ -1,10 +1,15 @@
 import https from 'node:https'
 import os from 'node:os'
-import {randomBytes,X509Certificate} from 'node:crypto'
+import {randomBytes,timingSafeEqual,X509Certificate} from 'node:crypto'
 import {cfg} from './config.js'
 import {fail} from './db.js'
 import QRCode from 'qrcode'
 export const secret=()=>randomBytes(32).toString('hex')
+function safeEq(a,b){
+ if(typeof a!=='string'||typeof b!=='string')return false
+ const ba=Buffer.from(a),bb=Buffer.from(b)
+ return ba.length===bb.length&&timingSafeEqual(ba,bb)
+}
 export function mobile(app){
  let server,code,until=0,token,expires=0,pin,starting=false,attempts=0
  const port=Number(cfg.MOBILE_PORT||4312)
@@ -18,14 +23,14 @@ export function mobile(app){
  timer.unref()
  app.post('/pair',(req,res)=>{
   if(++attempts>20)fail('Limite de tentativas. Gere outro código.',429)
-  if(!code||Date.now()>until||req.body?.code!==code)fail('Pareamento inválido ou expirado.',403)
+  if(!code||Date.now()>until||!safeEq(req.body?.code,code))fail('Pareamento inválido ou expirado.',403)
   code=null
   token=secret()
   expires=Date.now()+12*3600000
   res.json({token})
  })
  app.use((req,res,next)=>{
-  if(!token||Date.now()>expires||req.headers.authorization!=='Bearer '+token)fail('Conecte novamente ao computador.',401)
+  if(!token||Date.now()>expires||!safeEq(req.headers.authorization,'Bearer '+token))fail('Conecte novamente ao computador.',401)
   next()
  })
  async function start(){

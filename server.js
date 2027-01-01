@@ -10,6 +10,7 @@ import {mobile,secret} from './src/mobile.js'
 import {telegram} from './src/telegram.js'
 import {discord} from './src/discord.js'
 import {aiSettings,saveAI,testAI,draftAI} from './src/ai.js'
+import {updater} from './src/updater.js'
 const assets=fileURLToPath(new URL('./public/',import.meta.url))
 const derive=promisify(scrypt)
 const passwordFile=path.join(home,'admin.json')
@@ -25,8 +26,9 @@ async function login(password,setup){
   return
  }
  if(!configured())fail('Crie a senha inicial.')
- const salt=cfg.ADMIN_PASSWORD?secret():JSON.parse(fs.readFileSync(passwordFile)).salt
- const expected=cfg.ADMIN_PASSWORD?await derive(cfg.ADMIN_PASSWORD,salt,64):Buffer.from(JSON.parse(fs.readFileSync(passwordFile)).hash,'hex')
+ const stored=cfg.ADMIN_PASSWORD?null:JSON.parse(fs.readFileSync(passwordFile,'utf8'))
+ const salt=cfg.ADMIN_PASSWORD?secret():stored.salt
+ const expected=cfg.ADMIN_PASSWORD?await derive(cfg.ADMIN_PASSWORD,salt,64):Buffer.from(stored.hash,'hex')
  if(!timingSafeEqual(expected,await derive(password,salt,64)))fail('Senha incorreta.',401)
 }
 function base(){
@@ -62,10 +64,11 @@ function finish(a){
 async function listen(a,port,host){
  return new Promise((resolve,reject)=>{const s=a.listen(port,host,()=>resolve(s));s.requestTimeout=30000;s.headersTimeout=10000;s.maxHeadersCount=100;s.on('error',reject)})
 }
-export async function start(){
+export async function start(options={}){
  const db=await openStore()
  const bot=discord(db)
  const tg=telegram(db)
+ const upd=updater({autoCheck:options.autoUpdate??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_UPDATE!=='off'),onRestart:options.onUpdateRestart,onExit:options.onUpdateExit})
  const admin=base(),phone=base(),sessions=new Map()
  const link=mobile(phone)
  const now=()=>Date.now()
@@ -113,11 +116,11 @@ export async function start(){
   let output=existing
   for(const k of configKeys){
    const v=values[k]??(k.startsWith('TELEGRAM_')?cfg[k]||'':undefined)
-   if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\]/.test(v))fail('Valor inválido: '+k)
+   if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\\x00-\x1f\x7f]/.test(v))fail('Valor inválido: '+k)
    if(!v&&(['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)))continue
    if(k==='PUBLIC_PORT'&&v&&(!/^\d+$/.test(v)||Number(v)<1024||Number(v)>65535))fail('Porta inválida.')
    if(k==='PUBLIC_URL'&&v){let u;try{u=new URL(v)}catch{fail('URL inválida.')}if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('Use somente a origem HTTP ou HTTPS pública.')}
-   output=output.split(/\r?\n/).filter(line=>!line.startsWith(k+'=')).join('\n')+'\n'+k+'="'+v+'"'
+   output=output.split(/\r?\n/).filter(line=>!new RegExp('^\\s*(?:export\\s+)?'+k+'\\s*=').test(line)).join('\n')+'\n'+k+'="'+v+'"'
   }
   if(values.STORE==='postgres'&&!values.DATABASE_URL&&!cfg.DATABASE_URL)fail('Informe a URL PostgreSQL.')
   const temp=envFile+'.'+randomUUID()
@@ -126,12 +129,15 @@ export async function start(){
  })
  admin.post('/api/pair',async(req,res)=>res.json(await link.start()))
  admin.post('/api/stop',(req,res)=>{link.stop();res.json({ok:true})})
+ admin.get('/api/update',(req,res)=>res.json(upd.status()))
+ admin.post('/api/update/check',limit(10),async(req,res)=>res.json(await upd.check()))
+ admin.post('/api/update/install',limit(3),async(req,res)=>res.json(await upd.install()))
  for(const a of [admin,phone]){
   a.get('/api/ai', (req,res)=>res.json(aiSettings()))
   a.post('/api/ai',limit(15),(req,res)=>res.json(saveAI(req.body)))
   a.post('/api/ai/test',limit(5),async(req,res)=>res.json(await testAI(req.body)))
   a.post('/api/ai/draft',limit(5),async(req,res)=>res.json(await draftAI(req.body?.prompt)))
-  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),urls:await db.urls(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl,ai:aiSettings().active,...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
+  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),urls:await db.urls(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl,ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
   a.post('/api/forms',async(req,res)=>res.json(await db.save(req.body)))
   a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
   a.get('/api/urls',async(req,res)=>res.json(await db.urls(String(req.query.formId||''))))
@@ -154,8 +160,8 @@ export async function start(){
    intake(formsOnly);finish(formsOnly)
    servers.push(await listen(formsOnly,Number(cfg.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1'))
   }
- }catch(e){servers.forEach(s=>s.close());bot.close();tg.close();await db.close();throw e}
- return {origin,close:async()=>{link.stop();bot.close();tg.close();for(const s of servers){s.close();s.closeAllConnections()}await db.close()}}
+ }catch(e){servers.forEach(s=>s.close());upd.close();bot.close();tg.close();await db.close();throw e}
+ return {origin,close:async()=>{upd.close();link.stop();bot.close();tg.close();for(const s of servers){s.close();s.closeAllConnections()}await db.close()}}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const {origin}=await start()

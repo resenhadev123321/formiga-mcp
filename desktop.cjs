@@ -1,5 +1,6 @@
-const {app,BrowserWindow,dialog,Menu}=require('electron')
+const {app,BrowserWindow,dialog,Menu,shell}=require('electron')
 const path=require('node:path')
+const ALLOWED_EXTERNAL='https://github.com/resenhadev123321/formiga-mcp/'
 let svc,win
 if(!app.requestSingleInstanceLock())app.quit()
 else{
@@ -14,11 +15,14 @@ else{
    fs.copyFileSync(path.join(process.resourcesPath,'formiga-mcp.cjs'),target)
    process.env.FORMIGA_MCP_SCRIPT=target
   }
-  svc=await (await import('./server.js')).start()
+  svc=await (await import('./server.js')).start({
+   onUpdateRestart:()=>setTimeout(()=>{app.relaunch();app.exit(0)},400),
+   onUpdateExit:()=>setTimeout(()=>app.exit(0),400)
+  })
   Menu.setApplicationMenu(null)
   win=new BrowserWindow({width:1340,height:890,minWidth:760,minHeight:590,backgroundColor:'#F6F3EA',icon:path.join(__dirname,'public','logo.webp'),webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
-  win.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-  win.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==svc.origin)event.preventDefault()})
+  win.webContents.setWindowOpenHandler(({url})=>{if(url.startsWith(ALLOWED_EXTERNAL))shell.openExternal(url);return {action:'deny'}})
+  win.webContents.on('will-navigate',(event,url)=>{try{if(new URL(url).origin!==svc.origin)event.preventDefault()}catch{event.preventDefault()}})
   win.webContents.session.setPermissionRequestHandler((_,p,cb)=>cb(false))
   await win.loadURL(svc.origin)
  }).catch(err=>{console.error(err.code||err.name);dialog.showErrorBox('Formiga MCP',err.code==='EADDRINUSE'?'Porta em uso. Feche outra instância ou ajuste PORT no .env.':'Confira o banco e o arquivo .env em ~/.formiga-mcp.');app.quit()})

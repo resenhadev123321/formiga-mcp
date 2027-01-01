@@ -70,9 +70,11 @@ const pages={forms:['panels-top-left','Formulários'],responses:['inbox','Respos
 function shell(content){
  formTheme='system'
  const total=state.forms.reduce((a,b)=>a+b.count,0)
+ const u=state.update
+ const notice=!android&&u?.available?`<div class="panel between wrap"><div><strong>Nova versão disponível: v${h(u.latest)}</strong> <small>(atual: v${h(u.current)})</small></div><div class="actions">${button('update-install','download','Atualizar agora','primary')} <a class="open-form" href="${h(u.releaseUrl)}" target="_blank" rel="noopener noreferrer">GitHub</a></div></div>`:''
  render(`<aside>${brand}<nav class="nav">${Object.entries(pages).map(([k,[ico,title]])=>button('nav',ico,title,k===page?'active':'',k)).join('')}</nav>
  <div class="base"><div class="row">${icon('database')}<div><strong>${h(state.store.toUpperCase())}</strong><br><small>${total} respostas salvas</small></div></div>${button('logout','log-out','Sair','')}</div></aside>
- <main><header>${brand}<div class="row crumb"><span class="mono">FORMIGA</span>${icon('chevron-right')}${pages[page][1]}</div><div class="row"><span class="dot"></span><span class="mono desktop">${android?'Pareado':'Local'}</span>${themeButton()}${btn('refresh','refresh-cw','Atualizar')}</div></header><section class="content">${content}</section></main>`)
+ <main><header>${brand}<div class="row crumb"><span class="mono">FORMIGA</span>${icon('chevron-right')}${pages[page][1]}</div><div class="row"><span class="dot"></span><span class="mono desktop">${android?'Pareado':'Local'}</span>${themeButton()}${btn('refresh','refresh-cw','Atualizar')}</div></header><section class="content">${notice}${content}</section></main>`)
 }
 const title=(t,d='',action='',privateText=false)=>`<div class="head between"><div><h1>${h(t)}</h1>${d?'<p'+(privateText?' translate="no"':'')+'>'+h(d)+'</p>':''}</div>${action}</div>`
 async function go(p){
@@ -139,7 +141,7 @@ function share(f){
  const savedUrls=(state.urls||[]).filter(u=>u.formId===f.id)
  const mainUrl=savedUrls[0]?.url||(state.publicUrl+'/f/'+f.id)
  const directUrl=state.publicUrl+'/f/'+f.id
- const iframe=`<iframe title="Formulário" src="${mainUrl}" width="100%" height="660" style="border:0"></iframe>`
+ const iframe=`<iframe title="Formulário" src="${h(mainUrl)}" width="100%" height="660" style="border:0"></iframe>`
  shell(`<div class="actions">${button('back','arrow-left','Voltar','')}${button('results','inbox','Ver respostas','line',f.id)}</div>${title('Compartilhar',f.title,'',true)}
  ${!f.active?'<p class="danger">Ative o formulário antes de compartilhar.</p>':''}
  ${/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mainUrl)?'<div class="panel">Este endereço funciona só no PC. Configure PUBLIC_PORT e PUBLIC_URL no .env para publicar o formulário.</div>':''}
@@ -182,9 +184,19 @@ function aiValues(){return {id:$('#ai-provider').value,model:$('#ai-model')?.val
 function aiDraftPage(){
  shell(`<div class="editor"><div>${button('back','arrow-left','Voltar','')}</div><section class="panel stack"><h2>Criar formulário com IA</h2><p>Descreva o objetivo do formulário. Só esse texto será enviado ao modelo escolhido. Não inclua dados privados.</p><label>Descrição<textarea id="ai-prompt" maxlength="3000" placeholder="Ex. Pesquisa de satisfação com cinco perguntas sobre atendimento."></textarea></label>${button('ai-generate','sparkles','Gerar rascunho','primary')}<div id="ai-status" role="status"></div><small>O rascunho abrirá no editor para revisão e permanecerá pausado até você ativá-lo.</small></section></div>`)
 }
+function updatePanel(){
+ if(android||!state.update)return ''
+ const u=state.update
+ const label=u.available?'Nova versão v'+u.latest:u.status==='up-to-date'?'Atualizado':u.status==='error'?'Erro':u.status==='ready'?'Pronto':'Automático'
+ return `<section class="panel stack"><div class="between wrap"><h3>${icon('download')} Atualizações (GitHub)</h3><span class="badge ${u.available?'':'off'}">${h(label)}</span></div>
+ <p>Versão atual: <strong class="mono">v${h(u.current)}</strong>${u.latest?' · Última no GitHub: <strong class="mono">v'+h(u.latest)+'</strong>':''}</p>
+ <small>Verifica automaticamente no GitHub e valida o hash SHA-256 oficial antes de instalar. Defina AUTO_UPDATE=off no .env para desativar.</small>
+ <div class="actions wrap">${button('update-check','refresh-cw','Verificar atualizações','line')}${u.available?button('update-install','download','Baixar e atualizar','primary'):''} <a class="open-form" href="${h(u.releaseUrl)}" target="_blank" rel="noopener noreferrer">Ver releases</a></div>
+ <div id="update-status" role="status" aria-live="polite">${h(u.error||(u.savedPath?'Salvo e verificado em: '+u.savedPath:''))}</div></section>`
+}
 function settings(){
  const config=android?'':`<div class="panel stack"><h3>Configuração do servidor</h3><label>Banco de dados<select id="cfg-store">${['sqlite','json','postgres'].map(k=>`<option ${state.config.STORE===k?'selected':''}>${k}</option>`).join('')}</select></label>${[['DATABASE_URL','URL PostgreSQL'],['PUBLIC_URL','URL pública (opcional)'],['PUBLIC_PORT','Porta pública (opcional)'],['DISCORD_TOKEN','Token Discord (opcional)'],['DISCORD_GUILD_ID','ID servidor Discord (opcional)'],['DISCORD_CHANNEL_ID','ID canal Discord (opcional)'],['DISCORD_ADMINS','IDs administradores Discord (opcional)'],['TELEGRAM_TOKEN','Token Telegram (opcional)'],['TELEGRAM_CHAT_ID','ID chat Telegram (opcional)'],['TELEGRAM_ADMINS','IDs administradores Telegram (opcional)']].map(([k,t])=>`<label>${t}<input id="cfg-${k}" type="${['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'password':'text'}" value="${h(state.config[k])}" placeholder="${['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'Vazio mantém o valor atual':''}"></label>`).join('')}${button('configsave','save','Salvar configurações','primary')}<small>Feche e abra o aplicativo para aplicar. Trocar o banco não migra os dados.</small></div>`
- shell(title('Ajustes')+aiPanel()+config+`<div class="panel stack"><h3>${icon('database')} Banco de dados</h3><strong>${h(state.store.toUpperCase())}</strong><p>Altere o banco nas configurações do aplicativo de computador e reinicie o app. Cada banco mantém seus próprios dados.</p>
+ shell(title('Ajustes')+updatePanel()+aiPanel()+config+`<div class="panel stack"><h3>${icon('database')} Banco de dados</h3><strong>${h(state.store.toUpperCase())}</strong><p>Altere o banco nas configurações do aplicativo de computador e reinicie o app. Cada banco mantém seus próprios dados.</p>
  ${android?'':`<code id="env">${h(state.envFile)}</code><div>${button('copy','copy','Copiar caminho','line','env')}</div>`}
  <h3>Endereço dos formulários</h3><code>${h(state.publicUrl)}</code></div>
  <div class="panel stack"><h3>Sessão</h3><p>${android?'Ao sair, o acesso pelo celular será encerrado neste aparelho.':'O painel local pede sua senha ao iniciar uma nova sessão.'}</p><div>${button('logout','log-out','Sair','line danger')}</div></div>`)
@@ -248,6 +260,23 @@ async function action(a,id){
   const values={STORE:$('#cfg-store').value}
   for(const k of ['DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS'])values[k]=$('#cfg-'+k).value.trim()
   await api('/api/config',values);notify('Salvo. Feche e abra o aplicativo.');return
+ }
+ case 'update-check':{
+  const st=$('#update-status');if(st)st.textContent='Verificando atualizações no GitHub…'
+  state.update=await api('/api/update/check',{})
+  if(page==='settings')settings()
+  notify(state.update.available?'Nova versão disponível: v'+state.update.latest:state.update.error||'Você já está na versão mais recente.')
+  return
+ }
+ case 'update-install':{
+  const st=$('#update-status');if(st)st.textContent='Baixando e verificando SHA-256…'
+  notify('Baixando e verificando atualização…')
+  const res=await api('/api/update/install',{})
+  state.update=res
+  if(res.restarting){notify('Atualização verificada! Reiniciando aplicativo…');return}
+  if(page==='settings')settings()
+  notify('Atualização verificada e salva em: '+res.savedPath)
+  return
  }
  case 'logout':pairs=[];if(android)android.logout();else await api('/api/logout',{});return init()
  case 'back':return go('forms')

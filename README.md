@@ -7,8 +7,8 @@
 ### **Formulários conversacionais privados que viram dados estruturados para agentes de IA**
 
 <p>
-  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.4.0">
-    <img src="https://img.shields.io/badge/versão-0.4.0-f59e0b?style=for-the-badge" alt="Versão 0.4.0" />
+  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.5.0">
+    <img src="https://img.shields.io/badge/versão-0.5.0-f59e0b?style=for-the-badge" alt="Versão 0.5.0" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licença-MIT-10b981?style=for-the-badge" alt="Licença MIT" />
@@ -49,26 +49,26 @@ Você controla onde os dados ficam (**SQLite**, **JSON** ou **PostgreSQL**), pod
 
 ## 📦 Downloads
 
-Baixe os binários prontos diretamente da [Release v0.4.0](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.4.0):
+Baixe os binários prontos diretamente da [Release v0.5.0](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.5.0):
 
 | Plataforma | Arquivo | Tamanho | Requisitos | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| 🪟 **Windows** | `Formiga-MCP-0.4.0-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.4.0/Formiga-MCP-0.4.0-x64.exe) |
-| 🐧 **Linux** | `Formiga-MCP-0.4.0-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.4.0/Formiga-MCP-0.4.0-x86_64.AppImage) |
-| 🤖 **Android** | `Formiga-MCP-0.4.0.apk` | ~798 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.4.0/Formiga-MCP-0.4.0.apk) |
+| 🪟 **Windows** | `Formiga-MCP-0.5.0-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/Formiga-MCP-0.5.0-x64.exe) |
+| 🐧 **Linux** | `Formiga-MCP-0.5.0-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/Formiga-MCP-0.5.0-x86_64.AppImage) |
+| 🤖 **Android** | `Formiga-MCP-0.5.0.apk` | ~802 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/Formiga-MCP-0.5.0.apk) |
 
 > [!TIP]
 > **Verificação de integridade (SHA-256)**
 >
-> O arquivo [`SHA256SUMS-0.4.0.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.4.0/SHA256SUMS-0.4.0.txt) está anexado à release:
+> O arquivo [`SHA256SUMS-0.5.0.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/SHA256SUMS-0.5.0.txt) está anexado à release:
 >
 > ```text
-> 9bc7daa03701fc9e371b7811089705efb22b62fbe91cdaafdd2a4c31c63f9dbb  Formiga-MCP-0.4.0-x64.exe
-> f40082192b0c096664b02fe7cbeced03ebcf151ab018599dfa709c416f130810  Formiga-MCP-0.4.0-x86_64.AppImage
-> d1103372b6fdd0eb750a83515f0b60ffea4c0d93b51e57caa4de3a808c5becd1  Formiga-MCP-0.4.0.apk
+> 42c61701777a3124e33b30700a719704bb9beed8ecc51d03af8f8de908abe0f5  Formiga-MCP-0.5.0-x64.exe
+> cc65ca449cee82c6407d379d151f39eb02a756ab63d1ba145bfc0086cf5eb92a  Formiga-MCP-0.5.0-x86_64.AppImage
+> 41fe0b6caf4cbf84a161b60f6c12f7c1f8229661c205a9b5f19deeac3c44f236  Formiga-MCP-0.5.0.apk
 > ```
 >
-> No Linux: `sha256sum -c SHA256SUMS-0.4.0.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.4.0-x64.exe -Algorithm SHA256`
+> No Linux: `sha256sum -c SHA256SUMS-0.5.0.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.5.0-x64.exe -Algorithm SHA256`
 
 ---
 
@@ -76,6 +76,7 @@ Baixe os binários prontos diretamente da [Release v0.4.0](https://github.com/re
 
 | Recurso | Descrição |
 | :--- | :--- |
+| 🔄 **Atualização automática via GitHub** | Verifica novas releases no GitHub automaticamente, valida o hash SHA-256 oficial e instala/reinicia com um clique (`AUTO_UPDATE=off` para desativar). |
 | 🔗 **URLs salvas no banco** | Botão **Criar URL e salvar** no final de cada formulário, com suporte a slug personalizado e gerenciamento completo na aba **Compartilhar** (`formiga_urls` em SQLite, JSON e PostgreSQL). |
 | 📝 **Editor de formulários** | Criação a partir de modelos ou do zero, perguntas obrigatórias/opcionais, pausa de envios e preservação do texto original das perguntas em respostas antigas. |
 | 💬 **Experiência conversacional** | Resposta fluida passo a passo, compartilhamento por link direto e incorporação via `<iframe>`. |
