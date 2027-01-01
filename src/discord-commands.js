@@ -36,9 +36,9 @@ export function addRule(f,input){
  const rows=rules();if(rows.length>=100)throw Error('Limite de regras atingido.')
  const row={...input,answer:validateAnswer(f.questions[input.question-1],input.answer),id:crypto.randomUUID(),formId:f.id,revision:f.revision};rows.push(row);writeRules(rows);return row
 }
-export async function applyRules(i,f,row){
+export async function applyRules(i,f,row,scope){
  const results=[]
- for(const r of rules().filter(r=>r.formId===f.id&&r.revision===f.revision&&row.answers[r.question-1]?.value===r.answer)){
+ for(const r of rules().filter(r=>r.scope===scope&&r.formId===f.id&&r.revision===f.revision&&row.answers[r.question-1]?.value===r.answer)){
   try{
    const member=await i.guild.members.fetch(i.user.id)
    if(member.user.bot||member.permissions.has(PermissionFlagsBits.Administrator)||member.id===i.guild.ownerId)throw Error('Membro protegido')
@@ -68,12 +68,12 @@ export async function extraCommand(i,db,state,reply){
  case 'formiga-ia':await i.deferReply({flags:64});{const x=await db.save(await draftAI(o.getString('tema')));return i.editReply('Rascunho criado: '+x.id)}
  case 'formiga-resumo':await i.deferReply({flags:64});return i.editReply({content:(await summarizeAI(await db.responses(id,30))).slice(0,1900),allowedMentions:{parse:[]}})
  case 'formiga-exportar':{const rows=[];for(let offset=0;offset<10000;offset+=100){const batch=await db.responses(id,100,offset);rows.push(...batch);if(batch.length<100)break}const format=o.getString('formato');const data=format==='csv'?['id,data,origem,pergunta,resposta',...rows.flatMap(r=>r.answers.map(a=>[r.id,r.created,r.source,a.question,a.value].map(csvCell).join(',')))].join('\n'):JSON.stringify(rows,null,2);return i.reply({flags:64,content:'Exportação (até 10.000 respostas).',files:[new AttachmentBuilder(Buffer.from(data),{name:'formiga.'+format})]})}
- case 'formiga-publicar':{if(f.hiddenFrom?.includes('discord'))return reply('Use /formiga-visibilidade para mostrar o formulário antes de publicar.');const channel=o.getChannel('canal');if(!channel?.isTextBased()||channel.guildId!==i.guildId)throw Error('Canal inválido.');if(!f.active){const next=await db.save({...f,active:true},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await channel.send({content:f.title+'\nResponda com /formiga e selecione o formulário.\n'+(state.getPublicUrl?.()||publicUrl)+'/f/'+id,allowedMentions:{parse:[]}});return reply('Publicado.')}
- case 'formiga-fechar':{const next=await db.save({...f,active:false},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r));return reply('Formulário fechado.')}
+ case 'formiga-publicar':{if(config.scope&&!f.active)return reply('Ative o formulário no painel antes de publicar.');if(f.hiddenFrom?.includes('discord'))return reply('Use /formiga-visibilidade para mostrar o formulário antes de publicar.');const channel=o.getChannel('canal');if(!channel?.isTextBased()||channel.guildId!==i.guildId)throw Error('Canal inválido.');if(!f.active){const next=await db.save({...f,active:true},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await channel.send({content:f.title+'\nResponda com /formiga e selecione o formulário.\n'+(state.getPublicUrl?.()||publicUrl)+'/f/'+id,allowedMentions:{parse:[]}});return reply('Publicado.')}
+ case 'formiga-fechar':{if(config.scope){await db.setVisibility(id,'discord',false);return reply('Oculto neste servidor.')}const next=await db.save({...f,active:false},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r));return reply('Formulário fechado.')}
  case 'formiga-status':return reply('Discord: '+state.status+' | Banco: '+db.kind+' | IA: '+(aiSettings().active||'desativada'))
  case 'formiga-config':return reply('Servidor: '+config.DISCORD_GUILD_ID+'\nCanal: '+(config.DISCORD_CHANNEL_ID||'não configurado')+'\nAdministradores: '+(config.DISCORD_ADMINS||'nenhum')+'\nAltere credenciais no painel local.')
- case 'formiga-regra':{const action=o.getString('acao'),role=o.getRole('cargo');if(role&&(role.managed||!role.editable||role.permissions.bitfield!==0n||role.id===i.guildId))throw Error('Use um cargo sem permissões especiais e abaixo do bot.');const r=addRule(f,{question:o.getInteger('pergunta'),answer:o.getString('resposta'),action,role:role?.id,minutes:o.getInteger('minutos'),confirm:o.getBoolean('confirmar')});return reply('Regra criada: '+r.id)}
- case 'formiga-regras':return reply(JSON.stringify(rules().filter(r=>r.formId===id),null,2))
- case 'formiga-regra-remover':{const key=o.getString('regra');writeRules(rules().filter(r=>r.id!==key));return reply('Regra removida.')}
+ case 'formiga-regra':{const action=o.getString('acao'),role=o.getRole('cargo');if(role&&(role.managed||!role.editable||role.permissions.bitfield!==0n||role.id===i.guildId))throw Error('Use um cargo sem permissões especiais e abaixo do bot.');const r=addRule(f,{scope:config.scope,question:o.getInteger('pergunta'),answer:o.getString('resposta'),action,role:role?.id,minutes:o.getInteger('minutos'),confirm:o.getBoolean('confirmar')});return reply('Regra criada: '+r.id)}
+ case 'formiga-regras':return reply(JSON.stringify(rules().filter(r=>r.scope===config.scope&&r.formId===id),null,2))
+ case 'formiga-regra-remover':{const key=o.getString('regra');writeRules(rules().filter(r=>r.scope!==config.scope||r.id!==key));return reply('Regra removida.')}
  }
 }

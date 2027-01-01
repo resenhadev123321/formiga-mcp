@@ -7,8 +7,8 @@
 ### **Formulários conversacionais privados que viram dados estruturados para agentes de IA**
 
 <p>
-  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.5">
-    <img src="https://img.shields.io/badge/versão-0.7.5-f59e0b?style=for-the-badge" alt="Versão 0.7.5" />
+  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.6">
+    <img src="https://img.shields.io/badge/versão-0.7.6-f59e0b?style=for-the-badge" alt="Versão 0.7.6" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licença-MIT-10b981?style=for-the-badge" alt="Licença MIT" />
@@ -49,26 +49,26 @@ Você controla onde os dados ficam (**SQLite**, **JSON** ou **PostgreSQL**), pod
 
 ## 📦 Downloads
 
-Baixe os binários prontos diretamente da [Release v0.7.5](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.5):
+Baixe os binários prontos diretamente da [Release v0.7.6](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.6):
 
 | Plataforma | Arquivo | Tamanho | Requisitos | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| 🪟 **Windows** | `Formiga-MCP-0.7.5-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/Formiga-MCP-0.7.5-x64.exe) |
-| 🐧 **Linux** | `Formiga-MCP-0.7.5-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/Formiga-MCP-0.7.5-x86_64.AppImage) |
-| 🤖 **Android** | `Formiga-MCP-0.7.5.apk` | ~810 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/Formiga-MCP-0.7.5.apk) |
+| 🪟 **Windows** | `Formiga-MCP-0.7.6-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.6/Formiga-MCP-0.7.6-x64.exe) |
+| 🐧 **Linux** | `Formiga-MCP-0.7.6-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.6/Formiga-MCP-0.7.6-x86_64.AppImage) |
+| 🤖 **Android** | `Formiga-MCP-0.7.6.apk` | ~810 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.6/Formiga-MCP-0.7.6.apk) |
 
 > [!TIP]
 > **Verificação de integridade (SHA-256)**
 >
-> O arquivo [`SHA256SUMS-0.7.5.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/SHA256SUMS-0.7.5.txt) está anexado à release:
+> O arquivo [`SHA256SUMS-0.7.6.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.6/SHA256SUMS-0.7.6.txt) está anexado à release:
 >
 > ```text
-> 68b44c36f232424c64817272577fa64840636223389f536ae7c0190d335a9aff  Formiga-MCP-0.7.5-x64.exe
-> f1604316aeb2b4f8ab61e1eda6afd6ebcc55eac1fc74c79bc2fdcc518995ac03  Formiga-MCP-0.7.5-x86_64.AppImage
-> 9e09855c3ab8f17b9778cb2eefcc0ab3a764715e807f80aef9248368970499c1  Formiga-MCP-0.7.5.apk
+> 82629abf834465892dab44f6b8af1119ba550e435727cb8b48b18cbadb3209e0  Formiga-MCP-0.7.6-x64.exe
+> daed72b56bd34bdccd00ba16b2855cb88bb54e82603e8c65ef38a82f74f01e89  Formiga-MCP-0.7.6-x86_64.AppImage
+> fa33217bb9363feae624b865c7b882d4880e4a793ee04f7026a0dd8ed43a707b  Formiga-MCP-0.7.6.apk
 > ```
 >
-> No Linux: `sha256sum -c SHA256SUMS-0.7.5.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.7.5-x64.exe -Algorithm SHA256`
+> No Linux: `sha256sum -c SHA256SUMS-0.7.6.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.7.6-x64.exe -Algorithm SHA256`
 
 ---
 
@@ -300,6 +300,14 @@ DISCORD_CHANNEL_ID=
 DISCORD_ADMINS=123456789012345678,987654321098765432
 DISCORD_INCLUDE_ANSWERS=false
 ```
+
+### Vários servidores e chats
+
+Em **Ajustes**, use **Adicionar servidor Discord** ou **Adicionar chat Telegram**. Cada coluna usa o token da plataforma e permite indicar seus próprios administradores, separados por vírgulas. No Discord, informe o ID do servidor e, se quiser notificações, o ID de um canal desse servidor. No Telegram, informe o ID do chat, preservando o sinal negativo. **Remover** descarta a coluna ao salvar. Convide o bot para cada destino e salve antes de sincronizar.
+
+O catálogo de formulários é compartilhado. Os destinos adicionais herdam a visibilidade principal até que um administrador defina a visibilidade local. Apenas o painel e o destino principal podem ativar ou pausar globalmente. Nos adicionais, fechar oculta apenas naquele destino. Regras e respostas dos destinos adicionais são separadas. Respostas web e do aplicativo continuam gerando avisos nos destinos principais.
+
+No Telegram, com mais de um chat, abra o link enviado pelo bot no grupo ou envie `/formiga_chat ID` no privado. Use `/formiga_chat` para listar os chats que você administra e `/formiga_chat principal` para voltar. A escolha dura até reiniciar o bot ou mudar de chat. A seleção do chat não concede acesso administrativo nem verifica se a pessoa é membro do grupo.
 
 ### Visibilidade e exclusão
 

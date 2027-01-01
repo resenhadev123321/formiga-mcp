@@ -43,6 +43,16 @@ test('Seven languages, persistence, public form and unchanged user data',async t
   assert.equal(await token.inputValue(),'mock-token-for-ui-test')
   await token.fill('')
  }
+ for(const platform of ['discord','telegram']){
+  const add=p.locator('[data-action=add-target][data-id='+platform+']')
+  await add.click()
+  const group=p.locator('#'+platform+'-targets')
+  const ids=platform==='discord'?['100','200','300,301']:['-100','400']
+  for(const [i,value] of ids.entries())await group.locator('input').nth(i).fill(value)
+  await add.click()
+  await group.locator('[data-action=remove-target]').last().click()
+  assert.equal(await group.locator('.bot-row').count(),1)
+ }
  const db=p.locator('#cfg-DATABASE_URL'),eye=p.locator('[data-action=toggle-db]')
  const connection='postgresql://example:mock-password@db.example/test'
  assert.equal(await db.getAttribute('type'),'password')
@@ -64,6 +74,8 @@ test('Seven languages, persistence, public form and unchanged user data',async t
  await p.locator('[data-action=configsave]').click()
  await p.getByText('Settings saved and applied.',{exact:true}).first().waitFor()
  assert.equal(await p.locator('aside .base strong').textContent(),'JSON')
+ assert.equal(await p.locator('#discord-targets input').last().inputValue(),'300,301')
+ assert.equal(await p.locator('#telegram-targets input').first().inputValue(),'-100')
  assert.equal(await db.inputValue(),'')
  assert.match(await db.getAttribute('placeholder'),/^•+$/)
  await eye.click()

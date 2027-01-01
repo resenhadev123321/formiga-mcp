@@ -16,15 +16,15 @@ test('Discord simulado: modal, envio, notificação e acesso do administrador',a
  const registered=[]
  t.mock.method(Client.prototype,'login',async function(){
   bot=this
-  bot.guilds.fetch=async()=>({commands:{set:async infos=>{registered.push(...infos.map(info=>info.name));return new Map(infos.map(info=>[info.name,info]))}}})
-  bot.channels.fetch=async()=>({guildId:'100',isTextBased:()=>true,send:async data=>notification=data})
+  bot.guilds.fetch=async id=>({commands:{set:async infos=>{registered.push(...infos.map(info=>info.name));return new Map(infos.map(info=>[info.name,info]))}}})
+  bot.channels.fetch=async id=>({guildId:id==='201'?'101':'100',isTextBased:()=>true,send:async data=>notification={...data,channel:id}})
   bot.isReady=()=>true
   bot.emit(Events.ClientReady)
  })
- const state=discord(db)
+ const state=discord(db,{...process.env,DISCORD_SERVERS:'101|201|301'})
  t.after(async()=>{await state.close();fs.rmSync(dir,{recursive:true,force:true})})
  for(let i=0;i<50&&state.status!=='Conectado';i++)await sleep(30)
- assert.equal(registered.length,16)
+ assert.equal(registered.length,32)
  assert.ok(registered.includes('formiga-regra'))
  const base={guildId:'100',isModalSubmit:()=>false,isAutocomplete:()=>false,isChatInputCommand:()=>true,user:{id:'101'},options:{getString:()=>form.id},reply:async data=>answer=data}
  const dispatch=async event=>{
@@ -54,4 +54,18 @@ test('Discord simulado: modal, envio, notificação e acesso do administrador',a
  assert.equal(answer.content,'Sem permissão.')
  await dispatch({commandName:'formiga-dados',user:{id:'300'}})
  assert.match(answer.content,/conteúdo de teste/)
+ await dispatch({guildId:'101',commandName:'formiga-dados',user:{id:'300'}})
+ assert.equal(answer.content,'Sem permissão.')
+ await dispatch({guildId:'101',commandName:'formiga-dados',user:{id:'301'}})
+ assert.equal(answer.content,'[]')
+ await dispatch({guildId:'101',customId:modal.custom_id,isModalSubmit:()=>true,fields:{getTextInputValue:()=>'segunda resposta'}})
+ assert.equal(notification.channel,'201')
+ await dispatch({guildId:'101',commandName:'formiga-dados',user:{id:'301'}})
+ assert.match(answer.content,/segunda resposta/)
+ assert.doesNotMatch(answer.content,/conteúdo de teste/)
+ await dispatch({...hide,guildId:'101',user:{id:'301'}})
+ await dispatch({guildId:'101',commandName:'formiga'})
+ assert.equal(answer.content,'Indisponível.')
+ await dispatch({commandName:'formiga',showModal:async()=>{answer='visível'}})
+ assert.equal(answer,'visível')
 })

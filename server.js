@@ -9,6 +9,7 @@ import {promisify} from 'node:util'
 import {cfg,applyConfig,home,origin,publicUrl,localPort,envFile} from './src/config.js'
 import {openStore,fail} from './src/db.js'
 import {mobile,secret} from './src/mobile.js'
+import {targets} from './src/bot-targets.js'
 import {telegram} from './src/telegram.js'
 import {discord} from './src/discord.js'
 import {aiSettings,saveAI,testAI,draftAI} from './src/ai.js'
@@ -78,7 +79,8 @@ function intake(a,getDb,submit,clientIp){
  a.get('/form/:id',limit(180,clientIp),async(req,res)=>{
   const f=await getDb().resolveForm(req.params.id)
   if(!f?.active)fail('Formulário fechado ou indisponível.',404)
-  res.json(f)
+  const {hiddenFrom,...publicForm}=f
+  res.json(publicForm)
  })
  a.post('/form/:id',limit(60,clientIp),async(req,res)=>{
   await submit(req.params.id,req.body,'web')
@@ -201,7 +203,7 @@ export async function start(options={}){
  }
  intake(admin,()=>db,submit)
  admin.use('/api',(req,res,next)=>{if(!authorized(req))fail('Faça login novamente.',401);next()})
- const configKeys=['HOSTING_MODE','STORE','DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS']
+ const configKeys=['HOSTING_MODE','STORE','DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS','DISCORD_SERVERS','TELEGRAM_CHATS']
  const secretKeys=new Set(['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'])
  function readEnvConfig(){
   const raw=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):''
@@ -250,7 +252,7 @@ export async function start(options={}){
   const changes={}
   const next={}
   for(const k of configKeys){
-   let v=values[k]??(k==='HOSTING_MODE'||k.startsWith('TELEGRAM_')?get(k):undefined)
+   let v=values[k]??(k==='HOSTING_MODE'||k==='DISCORD_SERVERS'||k.startsWith('TELEGRAM_')?get(k):undefined)
    if(k==='DATABASE_URL'&&typeof v==='string'&&v.trim())v=normalizeDbUrl(v)
    if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\\x00-\x1f\x7f]/.test(v))fail('Valor inválido: '+k)
    if(!v&&secretKeys.has(k)){next[k]=get(k);continue}
@@ -259,6 +261,7 @@ export async function start(options={}){
    if(k==='PUBLIC_URL'&&v)v=normalizePublicOrigin(v)
    next[k]=changes[k]=v
   }
+  try{targets(next,'discord');targets(next,'telegram')}catch(e){fail(e.message)}
   if(next.STORE==='postgres'&&!next.DATABASE_URL)fail('Informe a URL PostgreSQL.')
   if(['local','tunnel'].includes(next.HOSTING_MODE))next.PUBLIC_URL=changes.PUBLIC_URL=''
   if(next.HOSTING_MODE==='cloud'){

@@ -116,9 +116,13 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   return form
  }
  async function setVisibility(id,platform,show){
-  if(!['discord','telegram'].includes(platform)||typeof show!=='boolean')fail('Visibilidade inválida.')
+  if(!/^(discord|telegram)(:-?\d+)?$/.test(platform)||typeof show!=='boolean')fail('Visibilidade inválida.')
   return updateForm(id,old=>{
    const hidden=new Set(old.hiddenFrom)
+   if(platform.includes(':')){
+    if(show)hidden.add('show:'+platform)
+    else hidden.delete('show:'+platform)
+   }
    if(show)hidden.delete(platform)
    else hidden.add(platform)
    return {...old,hiddenFrom:[...hidden]}
@@ -250,14 +254,14 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   }
   return changed
  }
- async function submit(id,input,source='web'){
+ async function submit(id,input,source='web',scope=''){
   if(!input||typeof input!=='object'||Array.isArray(input))fail('Respostas inválidas.')
   const {answers,revision}=input
   const rowFor=f=>{
-   if(!visibleTo(f,source))fail('Este formulário está fechado.',404)
+   if(!visibleTo(f,scope||source)||(scope&&f.hiddenFrom?.includes(source)&&!f.hiddenFrom.includes('show:'+scope)))fail('Este formulário está fechado.',404)
    if(f.revision!==revision)fail('O formulário mudou. Recarregue para responder.',409)
    if(!Array.isArray(answers)||answers.length!==f.questions.length)fail('Respostas incompletas.')
-   return {id:randomUUID(),formId:f.id,title:f.title,source,created:new Date().toISOString(),answers:f.questions.map((q,i)=>({question:q.label,value:validateAnswer(q,answers[i])}))}
+   return {id:randomUUID(),formId:f.id,title:f.title,source,...(scope?{scope}:{}),created:new Date().toISOString(),answers:f.questions.map((q,i)=>({question:q.label,value:validateAnswer(q,answers[i])}))}
   }
   if(file)return data(d=>{
    const form=d.forms.find(f=>f.id===id)||d.forms.find(f=>f.id===(d.urls||[]).find(u=>u.slug===id)?.formId)
@@ -273,10 +277,14 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   if(!inserted.length)fail('O formulário mudou. Recarregue para responder.',409)
   return row
  }
- async function responses(id='',limit=50,offset=0){
+ async function responses(id='',limit=50,offset=0,scope=null){
   limit=Math.max(1,Math.min(100,Math.floor(Number(limit)||50)))
   offset=Math.min(1e8,Math.max(0,Math.floor(Number(offset)||0)))
-  if(file)return data(d=>d.responses.filter(r=>!id||r.formId===id).slice(offset,offset+limit))
+  if(file)return data(d=>d.responses.filter(r=>(!id||r.formId===id)&&(scope===null||(r.scope||'')===scope)).slice(offset,offset+limit))
+  if(scope!==null){
+   const expr=sqlite?"json_extract(body,'$.scope')":"body::json->>'scope'"
+   return (await query("SELECT body FROM formiga_responses WHERE form_id=$1 AND COALESCE("+expr+",'')=$2 ORDER BY stamp DESC,id DESC LIMIT "+limit+" OFFSET "+offset,[id,scope])).map(r=>JSON.parse(r.body))
+  }
   return (await query('SELECT body FROM formiga_responses '+(id?'WHERE form_id=$1 ':'')+'ORDER BY stamp DESC,id DESC LIMIT '+limit+' OFFSET '+offset,id?[id]:[])).map(r=>JSON.parse(r.body))
  }
  // Allow in-flight operations to finish when the desktop switches stores.

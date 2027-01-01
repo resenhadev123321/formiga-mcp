@@ -71,3 +71,27 @@ test('Telegram: comandos, formulário, autorização, exportação, regras e not
  assert.equal((await db.get(f.id)).active,false)
  bot.close();await db.close()
 })
+
+test('Telegram: dois chats com administradores, respostas e notificações separados',async()=>{
+ const db=await openStore()
+ const f=await db.save({title:'Segundo chat',active:true,questions:[{label:'Nome',type:'text'}]})
+ const calls=[]
+ const bot=telegram(db,{poll:false,config:{TELEGRAM_TOKEN:'123:mock',TELEGRAM_CHAT_ID:'-100',TELEGRAM_ADMINS:'1',TELEGRAM_CHATS:'-200|2,3'},request:async(url,o)=>{
+  calls.push(JSON.parse(o.body));return {ok:true,json:async()=>({ok:true,result:true})}
+ }})
+ const run=async(id,text)=>{await bot.handle({message:{text,from:{id},chat:{id,type:'private'}}});return calls.at(-1)}
+ try{
+  assert.equal(await bot.sync(),18)
+  assert.match((await run(2,'/formiga_config')).text,/-200/)
+  await run(2,'/formiga_chat principal')
+  assert.match((await run(2,'/formiga_config')).text,/Sem permissão/)
+  await run(4,'/start chat_-200')
+  await run(4,'/formiga '+f.id)
+  assert.equal((await run(4,'Teste adicional')).chat_id,'-200')
+  assert.match((await run(3,'/formiga_dados '+f.id)).text,/Teste adicional/)
+  assert.doesNotMatch((await run(1,'/formiga_dados '+f.id)).text,/Teste adicional/)
+  await run(3,'/formiga_visibilidade '+f.id+' ocultar')
+  assert.match((await run(4,'/formiga '+f.id)).text,/indisponível/)
+  assert.match((await run(1,'/formiga '+f.id)).text,/Nome/)
+ }finally{bot.close();await db.close()}
+})

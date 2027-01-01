@@ -33,6 +33,9 @@ test('Troca de banco ao vivo, URLs, porta pública e parada intencional do túne
  const form={title:'Teste',active:true,questions:[{type:'text',label:'Nome'}]}
  const old=await (await request('/api/forms',form)).json()
  assert.equal((await request('/api/config',values)).status,200)
+ assert.equal((await request('/api/config',{...values,DISCORD_GUILD_ID:'123',DISCORD_SERVERS:'123|456|789'})).status,400)
+ assert.equal((await request('/api/config',{...values,TELEGRAM_CHATS:'-123|456;-123|789'})).status,400)
+ assert.equal((await request('/api/config',{...values,TELEGRAM_CHATS:'-123|invalid'})).status,400)
  const current=await overview()
  assert.equal(current.store,'json')
  assert.equal(current.telegram,'Token inválido')

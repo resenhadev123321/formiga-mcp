@@ -126,6 +126,14 @@ Pergunta|Question|Pregunta|Question|Frage|Domanda|質問
 PERGUNTA|QUESTION|PREGUNTA|QUESTION|FRAGE|DOMANDA|質問
 Subir|Move up|Subir|Monter|Nach oben|Sposta in alto|上へ
 Descer|Move down|Bajar|Descendre|Nach unten|Sposta in basso|下へ
+Adicionar servidor Discord|Add Discord server|Añadir servidor de Discord|Ajouter un serveur Discord|Discord-Server hinzufügen|Aggiungi server Discord|Discordサーバーを追加
+Adicionar chat Telegram|Add Telegram chat|Añadir chat de Telegram|Ajouter un chat Telegram|Telegram-Chat hinzufügen|Aggiungi chat Telegram|Telegramチャットを追加
+Servidor Discord|Discord server|Servidor de Discord|Serveur Discord|Discord-Server|Server Discord|Discordサーバー
+Chat Telegram|Telegram chat|Chat de Telegram|Chat Telegram|Telegram-Chat|Chat Telegram|Telegramチャット
+ID do servidor|Server ID|ID del servidor|ID du serveur|Server-ID|ID server|サーバーID
+ID do canal (opcional)|Channel ID (optional)|ID del canal (opcional)|ID du canal (facultatif)|Kanal-ID (optional)|ID canale (facoltativo)|チャンネルID（任意）
+ID do chat|Chat ID|ID del chat|ID du chat|Chat-ID|ID chat|チャットID
+IDs dos administradores (opcional)|Admin IDs (optional)|IDs de administradores (opcional)|ID des administrateurs (facultatif)|Admin-IDs (optional)|ID amministratori (facoltativo)|管理者ID（任意）
 Remover|Remove|Eliminar|Supprimer|Entfernen|Rimuovi|削除
 Escreva uma pergunta|Write a question|Escribe una pregunta|Écrivez une question|Frage eingeben|Scrivi una domanda|質問を入力
 Tipo de resposta|Response type|Tipo de respuesta|Type de réponse|Antworttyp|Tipo di risposta|回答形式

@@ -258,6 +258,19 @@ function updatePanel(){
  <div class="actions wrap">${button('update-check','refresh-cw','Verificar atualizações','line')}${u.available?button('update-install','download','Baixar e atualizar','primary'):''} <a class="open-form" href="${h(u.releaseUrl)}" target="_blank" rel="noopener noreferrer">Ver releases</a></div>
  <div id="update-status" role="status" aria-live="polite">${h(u.error||(u.savedPath?'Salvo e verificado em: '+u.savedPath:''))}</div></section>`
 }
+const botSections={
+ discord:{key:'DISCORD_SERVERS',label:'Servidor Discord',add:'Adicionar servidor Discord',fields:['ID do servidor','ID do canal (opcional)','IDs dos administradores (opcional)']},
+ telegram:{key:'TELEGRAM_CHATS',label:'Chat Telegram',add:'Adicionar chat Telegram',fields:['ID do chat','IDs dos administradores (opcional)']}
+}
+function botRow(platform,values=[]){
+ const section=botSections[platform]
+ return `<fieldset class="bot-row stack"><div class="between"><strong>${section.label}</strong>${button('remove-target','trash-2','Remover','line danger')}</div>
+ ${section.fields.map((label,i)=>`<label>${label}<input type="text" autocomplete="off" spellcheck="false" value="${h(values[i])}" placeholder="${i===section.fields.length-1?'123,456':platform==='telegram'?'-100…':'123…'}"></label>`).join('')}</fieldset>`
+}
+function botRows(platform){
+ const section=botSections[platform],saved=state.config[section.key]
+ return `<div class="bot-rows" id="${platform}-targets">${saved?saved.split(';').map(row=>botRow(platform,row.split('|'))).join(''):''}</div>${button('add-target','plus',section.add,'line',platform)}`
+}
 function serverFields(){
  const saved=state.config._saved||{}
  const fields=[
@@ -298,8 +311,8 @@ function serverFields(){
  <div class="database-secret"><input id="cfg-DATABASE_URL" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="4096" placeholder="${saved.DATABASE_URL?'••••••••••••••••':'Cole a URL postgresql:// do Neon ou Supabase'}">
  <button type="button" class="icon" data-action="toggle-db" aria-controls="cfg-DATABASE_URL" aria-label="Mostrar URL PostgreSQL" title="Mostrar URL PostgreSQL" aria-pressed="false">${icon('eye')}</button></div>
  ${saved.DATABASE_URL?'<small>URL salva. Deixe em branco para manter.</small>':''}</div>
- <div id="local-bots" class="stack">${fields.filter(([k])=>k.startsWith('DISCORD_')).map(field).join('')}${button('discord-sync','refresh-cw','Sincronizar comandos Discord','line')}<div id="discord-sync-status" role="status" aria-live="polite"></div>
- ${fields.filter(([k])=>k.startsWith('TELEGRAM_')).map(field).join('')}${button('telegram-sync','refresh-cw','Sincronizar comandos Telegram','line')}<div id="telegram-sync-status" role="status" aria-live="polite"></div></div>
+ <div id="local-bots" class="stack">${fields.filter(([k])=>k.startsWith('DISCORD_')).map(field).join('')}${botRows('discord')}${button('discord-sync','refresh-cw','Sincronizar comandos Discord','line')}<div id="discord-sync-status" role="status" aria-live="polite"></div>
+ ${fields.filter(([k])=>k.startsWith('TELEGRAM_')).map(field).join('')}${botRows('telegram')}${button('telegram-sync','refresh-cw','Sincronizar comandos Telegram','line')}<div id="telegram-sync-status" role="status" aria-live="polite"></div></div>
  ${button('configsave','save','Salvar configurações','primary')}
  <div id="cfg-status" role="status" aria-live="polite"></div>
  <small>As alterações são aplicadas ao salvar. Trocar de banco não transfere os dados.</small></div>`
@@ -436,6 +449,13 @@ async function action(a,id){
   catch(e){if(status.isConnected)status.textContent=e.message}
   return
  }
+ case 'add-target':{
+  const group=$('#'+id+'-targets')
+  group.insertAdjacentHTML('beforeend',botRow(id))
+  window.FormigaI18n.localize(group);lucide.createIcons()
+  group.lastElementChild.querySelector('input').focus()
+  return
+ }
  case 'discord-sync':case 'telegram-sync':{
   const platform=a==='discord-sync'?'discord':'telegram'
   const status=$('#'+a+'-status'),control=$('[data-action="'+a+'"]');control.disabled=true;status.textContent='Sincronizando comandos…';
@@ -448,7 +468,18 @@ async function action(a,id){
   maskTokens()
   const panel=$('#server-settings'),status=$('#cfg-status')
   const values={STORE:$('#cfg-store').value,HOSTING_MODE:$('#cfg-hosting').value}
-  for(const input of panel.querySelectorAll('input'))values[input.id.slice(4)]=input.value.trim()
+  for(const input of panel.querySelectorAll('input[id^="cfg-"]'))values[input.id.slice(4)]=input.value.trim()
+  for(const [platform,section] of Object.entries(botSections)){
+   const rows=[]
+   for(const row of panel.querySelectorAll('#'+platform+'-targets .bot-row')){
+    const inputs=[...row.querySelectorAll('input')]
+    const parts=inputs.map(input=>input.value.trim().replace(/\s*,\s*/g,','))
+    const bad=parts.findIndex((v,i)=>i===0?!(platform==='telegram'?/^-?[1-9]\d{0,19}$/:/^[1-9]\d{0,19}$/).test(v):v&&!(i===parts.length-1?/^[1-9]\d{0,19}(,[1-9]\d{0,19})*$/:/^[1-9]\d{0,19}$/).test(v))
+    if(bad!==-1){inputs[bad].focus();status.textContent='Confira o ID em '+section.label+'.';return}
+    rows.push(parts.join('|'))
+   }
+   values[section.key]=rows.join(';')
+  }
   if(['local','tunnel'].includes(values.HOSTING_MODE))values.PUBLIC_URL=''
   if(values.HOSTING_MODE==='cloud')values.PUBLIC_PORT=''
   panel.inert=true
@@ -611,6 +642,7 @@ async function action(a,id){
 document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-action]')
  if(!b||b.disabled||b.closest('[inert]'))return
+ if(b.dataset.action==='remove-target'){b.closest('.bot-row').remove();return}
  b.disabled=true
  try{await action(b.dataset.action,b.dataset.id)}catch(e){showError(e)}finally{b.disabled=false}
 })
