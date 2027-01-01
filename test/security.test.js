@@ -23,19 +23,24 @@ test('Security: origin, sessions, public isolation, malformed requests and rate 
  assert.equal((await fetch(origin+'/api/responses',{headers:{Cookie:cookie}})).status,401)
  const auth={Origin:origin,Cookie:next.headers.get('set-cookie').split(';')[0]}
  // Test Neon/Supabase DATABASE_URL normalization (strips psql + quotes), persistence, and masking
- const neonSave=await post(origin+'/api/config',{STORE:'postgres',DATABASE_URL:"psql 'postgresql://neondb_owner:secret123@ep-demo.aws.neon.tech/neondb?sslmode=require'",PUBLIC_URL:'',PUBLIC_PORT:'',DISCORD_TOKEN:'',DISCORD_GUILD_ID:'',DISCORD_CHANNEL_ID:'',DISCORD_ADMINS:'',TELEGRAM_TOKEN:'',TELEGRAM_CHAT_ID:'',TELEGRAM_ADMINS:''},auth)
+ const neonSave=await post(origin+'/api/config',{STORE:'sqlite',DATABASE_URL:"psql 'postgresql://neondb_owner:secret123@ep-demo.aws.neon.tech/neondb?sslmode=require'",PUBLIC_URL:'',PUBLIC_PORT:'14888',DISCORD_TOKEN:'',DISCORD_GUILD_ID:'',DISCORD_CHANNEL_ID:'',DISCORD_ADMINS:'',TELEGRAM_TOKEN:'',TELEGRAM_CHAT_ID:'',TELEGRAM_ADMINS:''},auth)
  assert.equal(neonSave.status,200)
  const neonBody=await neonSave.json()
  assert.equal(neonBody._saved.DATABASE_URL,'ep-demo.aws.neon.tech/neondb')
  const cfgAfter=await (await fetch(origin+'/api/config',{headers:auth})).json()
- assert.equal(cfgAfter.STORE,'postgres')
+ assert.equal(cfgAfter.STORE,'sqlite')
  assert.equal(cfgAfter.DATABASE_URL,'')
  assert.equal(cfgAfter._saved.DATABASE_URL,'ep-demo.aws.neon.tech/neondb')
  // Subsequent save with empty DATABASE_URL keeps the saved PostgreSQL URL
- const keepSave=await post(origin+'/api/config',{STORE:'postgres',DATABASE_URL:'',PUBLIC_URL:'',PUBLIC_PORT:'',DISCORD_TOKEN:'',DISCORD_GUILD_ID:'',DISCORD_CHANNEL_ID:'',DISCORD_ADMINS:'',TELEGRAM_TOKEN:'',TELEGRAM_CHAT_ID:'',TELEGRAM_ADMINS:''},auth)
+ const keepSave=await post(origin+'/api/config',{STORE:'sqlite',DATABASE_URL:'',PUBLIC_URL:'',PUBLIC_PORT:'14888',DISCORD_TOKEN:'',DISCORD_GUILD_ID:'',DISCORD_CHANNEL_ID:'',DISCORD_ADMINS:'',TELEGRAM_TOKEN:'',TELEGRAM_CHAT_ID:'',TELEGRAM_ADMINS:''},auth)
  assert.equal(keepSave.status,200)
- // Restore sqlite for remaining tests
- await post(origin+'/api/config',{STORE:'sqlite',DATABASE_URL:'',PUBLIC_URL:'',PUBLIC_PORT:'',DISCORD_TOKEN:'',DISCORD_GUILD_ID:'',DISCORD_CHANNEL_ID:'',DISCORD_ADMINS:'',TELEGRAM_TOKEN:'',TELEGRAM_CHAT_ID:'',TELEGRAM_ADMINS:''},auth)
+ const reveal='/api/config/reveal-database'
+ assert.equal((await post(pub+reveal,{},auth)).status,404)
+ assert.equal((await post(origin+reveal,{},{Origin:origin})).status,401)
+ assert.equal((await post(origin+reveal,{},{...auth,Origin:'https://example.org'})).status,403)
+ const secret=await post(origin+reveal,{},auth)
+ assert.equal(secret.headers.get('cache-control'),'no-store')
+ assert.equal((await secret.json()).DATABASE_URL,'postgresql://neondb_owner:secret123@ep-demo.aws.neon.tech/neondb?sslmode=require')
  const f=await (await post(origin+'/api/forms',{title:'Security',active:true,questions:[{label:'Test',type:'text'}]},auth)).json()
  assert.equal((await post(pub+'/form/'+f.id,[])).status,400)
  assert.equal((await post(pub+'/form/'+f.id,{answers:['test'],revision:'invalid'})).status,409)

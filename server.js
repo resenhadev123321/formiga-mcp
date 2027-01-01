@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import {fileURLToPath,pathToFileURL} from 'node:url'
 import {scrypt,timingSafeEqual,randomUUID} from 'node:crypto'
 import {promisify} from 'node:util'
-import {cfg,home,origin,publicUrl,localPort,envFile} from './src/config.js'
+import {cfg,applyConfig,home,origin,publicUrl,localPort,envFile} from './src/config.js'
 import {openStore,fail} from './src/db.js'
 import {mobile,secret} from './src/mobile.js'
 import {telegram} from './src/telegram.js'
@@ -64,19 +64,22 @@ function finish(a){
  })
 }
 async function listen(a,port,host){
- return new Promise((resolve,reject)=>{const s=a.listen(port,host,()=>resolve(s));s.requestTimeout=30000;s.headersTimeout=10000;s.maxHeadersCount=100;s.on('error',reject)})
+ return new Promise((resolve,reject)=>{const s=a.listen(port,host,err=>err?reject(err):resolve(s));s.requestTimeout=30000;s.headersTimeout=10000;s.maxHeadersCount=100;s.on('error',reject)})
 }
 export async function start(options={}){
- const db=await openStore()
- const bot=discord(db)
- const tg=telegram(db)
+ let db=await openStore()
+ let bot=discord(db,{...cfg})
+ let tg=telegram(db,{config:{...cfg}})
  const upd=updater({autoCheck:options.autoUpdate??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_UPDATE!=='off'),onRestart:options.onUpdateRestart,onExit:options.onUpdateExit})
- const autoTunnel=options.autoTunnel??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_TUNNEL!=='off'&&!cfg.PUBLIC_URL)
- let formsServer=null,formsPort=0
+ const autoTunnel=options.autoTunnel??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_TUNNEL!=='off')
+ let tunnelWanted=autoTunnel&&!cfg.PUBLIC_URL
+ let publicServer,tunnelServer,adminServer,closing=false,saving=false
  const tun=options.tunnel||cloudflareTunnel({
-  enabled:autoTunnel,
+  enabled:tunnelWanted,
+  reconnect:true,
   onUrl:async url=>{await db.syncTunnelUrls(url)}
  })
+ const tunnelStatus=()=>({...tun.status(),wanted:tunnelWanted})
  const activePublicUrl=()=>cfg.PUBLIC_URL?publicUrl:(tun.status().url||publicUrl)
  const tunnelClientIp=req=>{
   const raw=req.socket.remoteAddress
@@ -105,6 +108,14 @@ export async function start(options={}){
   res.cookie('formiga',sid,{sameSite:'strict',httpOnly:true,maxAge:8*3600000}).json({ok:true})
  })
  admin.post('/api/logout',(req,res)=>{sessions.delete(cookie(req));res.clearCookie('formiga').json({ok:true})})
+ async function submit(id,body,source){
+  const current=db
+  const row=await current.submit(id,body,source)
+  if(current===db){
+   void bot.notify(row)
+   void tg.notify(row)
+  }
+ }
  function intake(a,clientIp){
   a.get('/f/:id',(req,res)=>res.sendFile('index.html',{root:assets}))
   a.use('/assets',express.static(assets,{index:false}))
@@ -114,9 +125,7 @@ export async function start(options={}){
    res.json(f)
   })
   a.post('/form/:id',limit(60,clientIp),async(req,res)=>{
-   const row=await db.submit(req.params.id,req.body)
-   void bot.notify(row)
-   void tg.notify(row)
+   await submit(req.params.id,req.body,'web')
    res.status(201).json({ok:true})
   })
  }
@@ -150,25 +159,69 @@ export async function start(options={}){
   out._saved={DATABASE_URL:maskDbUrl(get('DATABASE_URL')),DISCORD_TOKEN:Boolean(get('DISCORD_TOKEN')),TELEGRAM_TOKEN:Boolean(get('TELEGRAM_TOKEN'))}
   res.json(out)
  })
- admin.post('/api/config',(req,res)=>{
+ admin.post('/api/config/reveal-database',limit(15),(req,res)=>{
+  res.json({DATABASE_URL:readEnvConfig().get('DATABASE_URL')})
+ })
+ admin.post('/api/config',async(req,res)=>{
+  if(saving)fail('Aguarde a configuração em andamento.',409)
   const values=req.body
   if(!values||!['sqlite','json','postgres'].includes(values.STORE))fail('Banco inválido.')
   const {raw:existing,get}=readEnvConfig()
-  let output=existing
-  let hasDbUrl=Boolean(get('DATABASE_URL'))
+  const changes={}
+  const next={}
   for(const k of configKeys){
    let v=values[k]??(k.startsWith('TELEGRAM_')?get(k):undefined)
    if(k==='DATABASE_URL'&&typeof v==='string'&&v.trim())v=normalizeDbUrl(v)
    if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\\x00-\x1f\x7f]/.test(v))fail('Valor inválido: '+k)
-   if(!v&&secretKeys.has(k))continue
-   if(k==='DATABASE_URL'&&v)hasDbUrl=true
+   if(!v&&secretKeys.has(k)){next[k]=get(k);continue}
    if(k==='PUBLIC_PORT'&&v&&(!/^\d+$/.test(v)||Number(v)<1024||Number(v)>65535))fail('Porta inválida.')
    if(k==='PUBLIC_URL'&&v){let u;try{u=new URL(v)}catch{fail('URL inválida.')}if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('Use somente a origem HTTP ou HTTPS pública.')}
-   output=output.split(/\r?\n/).filter(line=>!new RegExp('^\\s*(?:export\\s+)?'+k+'\\s*=').test(line)).join('\n')+'\n'+k+'="'+v+'"'
+   next[k]=changes[k]=v
   }
-  if(values.STORE==='postgres'&&!hasDbUrl)fail('Informe a URL PostgreSQL.')
-  const temp=envFile+'.'+randomUUID()
-  try{fs.writeFileSync(temp,output.trimStart()+'\n',{mode:0o600,flag:'wx'});fs.renameSync(temp,envFile)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
+  if(next.STORE==='postgres'&&!next.DATABASE_URL)fail('Informe a URL PostgreSQL.')
+  const changed=k=>next[k]!==String(cfg[k]||'')
+  const replaceDb=next.STORE!==db.kind||(next.STORE==='postgres'&&changed('DATABASE_URL'))
+  const replacePort=changed('PUBLIC_PORT')
+  const replaceDiscord=replaceDb||configKeys.some(k=>k.startsWith('DISCORD_')&&changed(k))
+  const replaceTelegram=replaceDb||configKeys.some(k=>k.startsWith('TELEGRAM_')&&changed(k))
+  let candidate,listener
+  saving=true
+  try{
+   // Check resources first. Keep the running service and .env intact on failure.
+   if(replaceDb){
+    try{
+     candidate=await openStore(next.STORE,next.DATABASE_URL)
+     await candidate.forms()
+    }catch{fail('Não foi possível abrir o banco. Confira a conexão e as permissões.',422)}
+   }
+   if(replacePort&&next.PUBLIC_PORT){
+    try{listener=await listenForms(Number(next.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1')}
+    catch{fail('Porta pública indisponível.',409)}
+   }
+   if(closing||readEnvConfig().raw!==existing)fail('A configuração mudou. Atualize e tente novamente.',409)
+   const keys=Object.keys(changes)
+   const kept=existing.split(/\r?\n/).filter(line=>!keys.some(k=>new RegExp('^\\s*(?:export\\s+)?'+k+'\\s*=').test(line)))
+   const output=[kept.join('\n').trimEnd(),...keys.map(k=>k+'="'+changes[k]+'"')].join('\n').trimStart()+'\n'
+   const temp=envFile+'.'+randomUUID()
+   try{fs.writeFileSync(temp,output,{mode:0o600,flag:'wx'});fs.renameSync(temp,envFile)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
+
+   const previous=db,wasCustom=Boolean(cfg.PUBLIC_URL)
+   applyConfig(next)
+   if(candidate){db=candidate;candidate=null}
+   if(replacePort){publicServer?.close();publicServer=listener;listener=null}
+   if(replaceDiscord){void bot.close();bot=discord(db,{...cfg})}
+   if(replaceTelegram){tg.close();tg=telegram(db,{config:{...cfg}})}
+   if(replaceDb)void previous.close()
+   if(!wasCustom&&cfg.PUBLIC_URL){tunnelWanted=false;tun.stop()}
+   if(wasCustom&&!cfg.PUBLIC_URL&&autoTunnel){tunnelWanted=true;void ensureTunnelIfAuto()}
+   if(replaceDb&&tun.status().url&&!cfg.PUBLIC_URL){
+    try{await db.syncTunnelUrls(tun.status().url)}catch{console.warn('Falha ao atualizar URLs do túnel.')}
+   }
+  }finally{
+   saving=false
+   listener?.close()
+   if(candidate)await candidate.close()
+  }
   const after=readEnvConfig()
   res.json({ok:true,_saved:{DATABASE_URL:maskDbUrl(after.get('DATABASE_URL')),DISCORD_TOKEN:Boolean(after.get('DISCORD_TOKEN')),TELEGRAM_TOKEN:Boolean(after.get('TELEGRAM_TOKEN'))}})
  })
@@ -177,31 +230,35 @@ export async function start(options={}){
  admin.get('/api/update',(req,res)=>res.json(upd.status()))
  admin.post('/api/update/check',limit(10),async(req,res)=>res.json(await upd.check()))
  admin.post('/api/update/install',limit(3),async(req,res)=>res.json(await upd.install()))
- const servers=[]
- async function ensureFormsServer(){
-  if(formsServer&&formsPort)return formsPort
+ // The tunnel always targets its own loopback listener. Changing PUBLIC_PORT
+ // or switching databases must not restart cloudflared or change its URL.
+ function listenForms(port,host){
   const formsOnly=base()
   intake(formsOnly,tunnelClientIp);finish(formsOnly)
-  const port=cfg.PUBLIC_PORT?Number(cfg.PUBLIC_PORT):0
-  const host=cfg.PUBLIC_PORT?(cfg.PUBLIC_HOST||'127.0.0.1'):'127.0.0.1'
-  formsServer=await listen(formsOnly,port,host)
-  formsPort=formsServer.address().port
-  servers.push(formsServer)
-  return formsPort
+  return listen(formsOnly,port,host)
+ }
+ let opening
+ async function tunnelPort(){
+  if(!tunnelServer){
+   opening??=listenForms(0,'127.0.0.1').finally(()=>{opening=null})
+   tunnelServer=await opening
+  }
+  if(closing){tunnelServer.close();fail('Servidor encerrado.',503)}
+  return tunnelServer.address().port
  }
  async function ensureTunnelIfAuto(){
-  if(!autoTunnel||tun.status().url)return
-  try{const p=await ensureFormsServer();await tun.ensure(p)}catch{}
+  if(!tunnelWanted||tun.status().url)return
+  try{const port=await tunnelPort();if(tunnelWanted)await tun.ensure(port)}catch{}
  }
  for(const a of [admin,phone]){
   a.get('/api/ai', (req,res)=>res.json(aiSettings()))
   a.post('/api/ai',limit(15),(req,res)=>res.json(saveAI(req.body)))
   a.post('/api/ai/test',limit(5),async(req,res)=>res.json(await testAI(req.body)))
   a.post('/api/ai/draft',limit(5),async(req,res)=>res.json(await draftAI(req.body?.prompt)))
-  a.get('/api/tunnel',(req,res)=>res.json(tun.status()))
-  a.post('/api/tunnel/start',limit(6),async(req,res)=>{const p=await ensureFormsServer();res.json(await tun.start(p))})
-  a.post('/api/tunnel/stop',limit(10),(req,res)=>res.json(tun.stop()))
-  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),urls:await db.urls(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl:activePublicUrl(),tunnel:tun.status(),ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
+  a.get('/api/tunnel',(req,res)=>res.json(tunnelStatus()))
+  a.post('/api/tunnel/start',limit(6),async(req,res)=>{tunnelWanted=true;const p=await tunnelPort();res.json(tunnelWanted?await tun.start(p):tun.status())})
+  a.post('/api/tunnel/stop',limit(10),(req,res)=>{tunnelWanted=false;res.json(tun.stop())})
+  a.get('/api/overview',async(req,res)=>{const current=db;const [forms,urls]=await Promise.all([current.forms(),current.urls()]);res.json({forms,urls,store:current.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl:activePublicUrl(),tunnel:tunnelStatus(),ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})})})
   a.post('/api/forms',async(req,res)=>{await ensureTunnelIfAuto();res.json(await db.save(req.body))})
   a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
   a.get('/api/urls',async(req,res)=>res.json(await db.urls(String(req.query.formId||''))))
@@ -210,18 +267,23 @@ export async function start(options={}){
   a.get('/api/responses',async(req,res)=>res.json(await db.responses(String(req.query.id||''),req.query.limit,req.query.offset)))
  }
  phone.post('/api/submit/:id',limit(60),async(req,res)=>{
-  const row=await db.submit(req.params.id,req.body,'android')
-  void bot.notify(row)
-   void tg.notify(row)
+  await submit(req.params.id,req.body,'android')
   res.json({ok:true})
  })
  finish(admin);finish(phone)
+ async function close(){
+  if(closing)return
+  closing=true;tunnelWanted=false
+  tun.close();upd.close();link.stop();void bot.close();tg.close()
+  for(const s of [adminServer,publicServer,tunnelServer]){s?.close();s?.closeAllConnections()}
+  await db.close()
+ }
  try{
-  servers.push(await listen(admin,localPort,'127.0.0.1'))
-  if(cfg.PUBLIC_PORT||autoTunnel)await ensureFormsServer()
-  if(autoTunnel&&formsPort)void tun.ensure(formsPort)
- }catch(e){servers.forEach(s=>s.close());tun.close();upd.close();bot.close();tg.close();await db.close();throw e}
- return {origin,publicUrl:activePublicUrl,tunnel:tun,close:async()=>{tun.close();upd.close();link.stop();bot.close();tg.close();for(const s of servers){s.close();s.closeAllConnections()}await db.close()}}
+  adminServer=await listen(admin,localPort,'127.0.0.1')
+  if(cfg.PUBLIC_PORT)publicServer=await listenForms(Number(cfg.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1')
+  if(tunnelWanted)void ensureTunnelIfAuto()
+ }catch(e){await close();throw e}
+ return {origin,publicUrl:activePublicUrl,tunnel:tun,keepRunning:()=>tunnelWanted||Boolean(publicServer&&cfg.PUBLIC_URL),close}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const {origin}=await start()

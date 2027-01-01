@@ -153,7 +153,7 @@ function share(f){
  const iframe=`<iframe title="Formulário" src="${h(mainUrl)}" width="100%" height="660" style="border:0"></iframe>`
  shell(`<div class="actions">${button('back','arrow-left','Voltar','')}${button('results','inbox','Ver respostas','line',f.id)}</div>${title('Compartilhar',f.title,'',true)}
  ${!f.active?'<p class="danger">Ative o formulário antes de compartilhar.</p>':''}
- ${t?.url?`<div class="panel between wrap"><div><strong>${icon('globe')} Túnel Cloudflare ativo</strong><br><small>Qualquer pessoa na internet pode responder enquanto o app estiver aberto (painel administrativo permanece isolado).</small></div><div class="actions">${button('tunnel-stop','square','Parar túnel','line',f.id)}</div></div>`:
+ ${t?.url?`<div class="panel between wrap"><div><strong>${icon('globe')} Túnel Cloudflare ativo</strong><br><small>Qualquer pessoa com o link pode responder, mesmo com a janela fechada.</small></div><div class="actions">${button('tunnel-stop','square','Parar túnel','line',f.id)}</div></div>`:
  /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mainUrl)?`<div class="panel between wrap"><div><strong>${t?.status==='starting'||t?.status==='downloading'?'Conectando túnel Cloudflare…':'Endereço apenas local'}</strong><br><small>${h(t?.error||'Inicie o túnel Cloudflare para gerar um link HTTPS público automaticamente.')}</small></div><div class="actions">${button('tunnel-start','globe','Iniciar túnel Cloudflare','primary',f.id)}</div></div>`:''}
  <div class="stack panel"><div class="between wrap"><h3>${icon('link')} URLs salvas no banco de dados</h3><span class="badge ${savedUrls.length?'':'off'}">${savedUrls.length} criada${savedUrls.length===1?'':'s'}</span></div>
  <label>Criar nova URL (opcional: caminho personalizado)<input id="share-slug" maxlength="64" placeholder="Ex. contato-vendas (vazio gera automático)"></label>
@@ -177,8 +177,8 @@ function connections(){
  <p>Expõe apenas a porta pública de formulários via HTTPS gratuito (trycloudflare.com), mantendo o painel administrativo isolado no computador.</p>
  ${t?.url?`<code id="tunnel-url">${h(t.url)}</code>`:''}
  ${t?.error?`<p class="danger">${h(t.error)}</p>`:''}
- <div class="actions wrap">${t?.url?button('copy','copy','Copiar URL','line','tunnel-url')+button('tunnel-stop','square','Parar túnel','line'):button('tunnel-start','globe','Iniciar túnel Cloudflare','primary')}</div>
- <small>Inicia automaticamente ao abrir o app ou criar um formulário. Defina AUTO_TUNNEL=off no .env para desativar.</small></section>
+ <div class="actions wrap">${t?.url?button('copy','copy','Copiar URL','line','tunnel-url')+button('tunnel-stop','square','Parar túnel','line'):button('tunnel-start','globe','Iniciar túnel Cloudflare','primary')+(t?.wanted?button('tunnel-stop','square','Parar túnel','line'):'')}</div>
+ <small>Ao fechar a janela, o túnel continua ativo no PC. Para encerrar, use o menu da bandeja ou pare o túnel aqui.</small></section>
  <section class="panel stack"><div class="between"><h3>${icon('smartphone')} Android</h3><span class="badge">${h(state.mobile)}</span></div>
  ${android?'<p>Conectado ao painel via rede local. A sessão dura até 12 horas.</p>':`<p>Use a mesma rede Wi-Fi privada. Ao parear, o celular poderá ler respostas e editar formulários. Um novo código encerra o acesso anterior.</p>
  <div class="actions">${button('pair','qr-code','Parear celular','dark')}${button('stop','unlink','Desconectar')}</div>
@@ -218,11 +218,64 @@ function updatePanel(){
  <div class="actions wrap">${button('update-check','refresh-cw','Verificar atualizações','line')}${u.available?button('update-install','download','Baixar e atualizar','primary'):''} <a class="open-form" href="${h(u.releaseUrl)}" target="_blank" rel="noopener noreferrer">Ver releases</a></div>
  <div id="update-status" role="status" aria-live="polite">${h(u.error||(u.savedPath?'Salvo e verificado em: '+u.savedPath:''))}</div></section>`
 }
+function serverFields(){
+ const saved=state.config._saved||{}
+ const fields=[
+  ['PUBLIC_URL','URL pública (opcional)'],['PUBLIC_PORT','Porta pública (opcional)'],
+  ['DISCORD_TOKEN','Token Discord (opcional)'],['DISCORD_GUILD_ID','ID servidor Discord (opcional)'],
+  ['DISCORD_CHANNEL_ID','ID canal Discord (opcional)'],['DISCORD_ADMINS','IDs administradores Discord (opcional)'],
+  ['TELEGRAM_TOKEN','Token Telegram (opcional)'],['TELEGRAM_CHAT_ID','ID chat Telegram (opcional)'],['TELEGRAM_ADMINS','IDs administradores Telegram (opcional)']
+ ]
+ const field=([k,t])=>{
+  const token=k.endsWith('_TOKEN')
+  const placeholder=token?(saved[k]?'Token salvo — vazio mantém':'Cole o token'):''
+  return `<label>${t}<input id="cfg-${k}" type="${token?'password':'text'}" value="${h(state.config[k])}" placeholder="${h(placeholder)}"></label>`
+ }
+ return `<div class="panel stack" id="server-settings"><h3>Configuração do servidor</h3>
+ <label>Banco de dados<select id="cfg-store">${['sqlite','json','postgres'].map(k=>`<option ${(state.config.STORE||state.store)===k?'selected':''}>${k}</option>`).join('')}</select></label>
+ <div><label for="cfg-DATABASE_URL">URL PostgreSQL</label>
+ <div class="database-secret"><input id="cfg-DATABASE_URL" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="4096" placeholder="${saved.DATABASE_URL?'••••••••••••••••':'Cole a URL postgresql:// do Neon ou Supabase'}">
+ <button type="button" class="icon" data-action="toggle-db" aria-controls="cfg-DATABASE_URL" aria-label="Mostrar URL PostgreSQL" title="Mostrar URL PostgreSQL" aria-pressed="false">${icon('eye')}</button></div>
+ ${saved.DATABASE_URL?'<small>URL salva. Deixe em branco para manter.</small>':''}</div>
+ ${fields.map(field).join('')}
+ ${button('configsave','save','Salvar configurações','primary')}
+ <div id="cfg-status" role="status" aria-live="polite"></div>
+ <small>As alterações são aplicadas ao salvar. Trocar de banco não transfere os dados.</small></div>`
+}
+function maskDatabase(){
+ const input=$('#cfg-DATABASE_URL')
+ if(!input)return
+ input.type='password'
+ if(input.dataset.saved){input.value='';delete input.dataset.saved}
+ const eye=$('[data-action="toggle-db"]')
+ eye.setAttribute('aria-pressed','false')
+ eye.title='Mostrar URL PostgreSQL'
+ eye.setAttribute('aria-label',eye.title)
+ eye.innerHTML=icon('eye')
+ lucide.createIcons()
+}
+window.addEventListener('blur',maskDatabase)
+async function toggleDatabase(){
+ const input=$('#cfg-DATABASE_URL')
+ if(input.type==='text')return maskDatabase()
+ if(!input.value&&state.config._saved?.DATABASE_URL){
+  const result=await api('/api/config/reveal-database',{})
+  if(!input.isConnected||input.value||document.hidden||$('#server-settings').inert)return
+  input.value=result.DATABASE_URL
+  input.dataset.saved='true'
+  input.oninput=()=>{delete input.dataset.saved}
+ }
+ input.type='text'
+ const eye=$('[data-action="toggle-db"]')
+ eye.setAttribute('aria-pressed','true')
+ eye.title='Ocultar URL PostgreSQL'
+ eye.setAttribute('aria-label',eye.title)
+ eye.innerHTML=icon('eye-off')
+ lucide.createIcons()
+}
 function settings(){
- const saved=state.config?._saved||{}
- const placeholder=k=>k==='DATABASE_URL'?(saved.DATABASE_URL?'URL salva ('+saved.DATABASE_URL+') — vazio mantém':'Cole a URL postgresql:// do Neon ou Supabase'):['DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?(saved[k]?'Token salvo — vazio mantém':'Cole o token'):''
- const config=android?'':`<div class="panel stack"><h3>Configuração do servidor</h3><label>Banco de dados<select id="cfg-store">${['sqlite','json','postgres'].map(k=>`<option ${(state.config.STORE||state.store)===k?'selected':''}>${k}</option>`).join('')}</select></label>${[['DATABASE_URL','URL PostgreSQL'],['PUBLIC_URL','URL pública (opcional)'],['PUBLIC_PORT','Porta pública (opcional)'],['DISCORD_TOKEN','Token Discord (opcional)'],['DISCORD_GUILD_ID','ID servidor Discord (opcional)'],['DISCORD_CHANNEL_ID','ID canal Discord (opcional)'],['DISCORD_ADMINS','IDs administradores Discord (opcional)'],['TELEGRAM_TOKEN','Token Telegram (opcional)'],['TELEGRAM_CHAT_ID','ID chat Telegram (opcional)'],['TELEGRAM_ADMINS','IDs administradores Telegram (opcional)']].map(([k,t])=>`<label>${t}<input id="cfg-${k}" type="${['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'password':'text'}" value="${h(state.config[k])}" placeholder="${h(placeholder(k))}"></label>`).join('')}${button('configsave','save','Salvar configurações','primary')}<div id="cfg-status" role="status" aria-live="polite">${saved.DATABASE_URL?'PostgreSQL salvo: '+h(saved.DATABASE_URL):''}</div><small>Feche e abra o aplicativo para aplicar. Trocar o banco não migra os dados.</small></div>`
- shell(title('Ajustes')+updatePanel()+aiPanel()+config+`<div class="panel stack"><h3>${icon('database')} Banco de dados</h3><strong>${h(state.store.toUpperCase())}</strong><p>Altere o banco nas configurações do aplicativo de computador e reinicie o app. Cada banco mantém seus próprios dados.</p>
+ const config=android?'':serverFields()
+ shell(title('Ajustes')+updatePanel()+aiPanel()+config+`<div class="panel stack"><h3>${icon('database')} Banco de dados</h3><strong>${h(state.store.toUpperCase())}</strong><p>Cada banco mantém seus próprios dados.</p>
  ${android?'':`<code id="env">${h(state.envFile)}</code><div>${button('copy','copy','Copiar caminho','line','env')}</div>`}
  <h3>Endereço dos formulários</h3><code>${h(state.publicUrl)}</code></div>
  <div class="panel stack"><h3>Sessão</h3><p>${android?'Ao sair, o acesso pelo celular será encerrado neste aparelho.':'O painel local pede sua senha ao iniciar uma nova sessão.'}</p><div>${button('logout','log-out','Sair','line danger')}</div></div>`)
@@ -282,16 +335,28 @@ async function action(a,id){
   catch(e){if(status.isConnected)status.textContent=e.message}
   return
  }
+ case 'toggle-db':return toggleDatabase()
  case 'configsave':{
+  maskDatabase()
+  const panel=$('#server-settings'),status=$('#cfg-status')
   const values={STORE:$('#cfg-store').value}
-  for(const k of ['DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS'])values[k]=$('#cfg-'+k).value.trim()
-  const res=await api('/api/config',values)
-  state.config=await api('/api/config')
-  if(page==='settings')settings()
-  const st=$('#cfg-status')
-  const msg=res._saved?.DATABASE_URL?'Salvo! PostgreSQL: '+res._saved.DATABASE_URL+'. Feche e abra o aplicativo.':'Salvo. Feche e abra o aplicativo.'
-  if(st)st.textContent=msg
-  notify(msg);return
+  for(const input of panel.querySelectorAll('input'))values[input.id.slice(4)]=input.value.trim()
+  panel.inert=true
+  status.textContent='Verificando configurações…'
+  try{
+   await api('/api/config',values)
+   if(!panel.isConnected)return
+   selected='';offset=0
+   const y=window.scrollY
+   await go('settings')
+   if(page==='settings'&&$('#cfg-status')){
+    $('#cfg-status').textContent='Configurações salvas e aplicadas.'
+    window.scrollTo(0,y)
+   }
+   notify('Configurações salvas e aplicadas.')
+  }catch(e){status.textContent=e.message;throw e}
+  finally{panel.inert=false}
+  return
  }
  case 'update-check':{
   const st=$('#update-status');if(st)st.textContent='Verificando atualizações no GitHub…'

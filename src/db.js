@@ -31,7 +31,7 @@ function makeSlug(title){
  const base=normalizeSlug(title)||'form'
  return base+'-'+randomBytes(3).toString('hex')
 }
-export async function openStore(kind=cfg.STORE||'sqlite'){
+export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABASE_URL){
  let query,close=async()=>{},file
  if(kind==='json'){
   file=path.join(home,'dados.json')
@@ -48,7 +48,7 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
    close=()=>db.close()
   }else if(kind==='postgres'){
    const {default:pg}=await import('pg')
-   const url=new URL(cfg.DATABASE_URL)
+   const url=new URL(databaseUrl)
    if(!['postgres:','postgresql:'].includes(url.protocol))fail('DATABASE_URL inválida.')
    for(const k of [...url.searchParams.keys()])if(/^ssl/i.test(k))url.searchParams.delete(k)
    const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname)
@@ -58,11 +58,13 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
    query=async(sql,args)=>(await pool.query(sql,args)).rows
    close=()=>pool.end()
   }else fail('STORE deve ser sqlite, json ou postgres.')
-  await query('CREATE TABLE IF NOT EXISTS formiga_forms(id TEXT PRIMARY KEY, stamp TEXT NOT NULL, body TEXT NOT NULL)')
-  await query('CREATE TABLE IF NOT EXISTS formiga_responses(id TEXT PRIMARY KEY, form_id TEXT NOT NULL, stamp TEXT NOT NULL, body TEXT NOT NULL)')
-  await query('CREATE INDEX IF NOT EXISTS formiga_by_form ON formiga_responses(form_id,stamp)')
-  await query('CREATE TABLE IF NOT EXISTS formiga_urls(slug TEXT PRIMARY KEY, form_id TEXT NOT NULL, url TEXT NOT NULL, created TEXT NOT NULL)')
-  await query('CREATE INDEX IF NOT EXISTS formiga_urls_by_form ON formiga_urls(form_id,created)')
+  try{
+   await query('CREATE TABLE IF NOT EXISTS formiga_forms(id TEXT PRIMARY KEY, stamp TEXT NOT NULL, body TEXT NOT NULL)')
+   await query('CREATE TABLE IF NOT EXISTS formiga_responses(id TEXT PRIMARY KEY, form_id TEXT NOT NULL, stamp TEXT NOT NULL, body TEXT NOT NULL)')
+   await query('CREATE INDEX IF NOT EXISTS formiga_by_form ON formiga_responses(form_id,stamp)')
+   await query('CREATE TABLE IF NOT EXISTS formiga_urls(slug TEXT PRIMARY KEY, form_id TEXT NOT NULL, url TEXT NOT NULL, created TEXT NOT NULL)')
+   await query('CREATE INDEX IF NOT EXISTS formiga_urls_by_form ON formiga_urls(form_id,created)')
+  }catch(err){await close();throw err}
  }
  async function data(fn,write=false){
   const release=await lockfile.lock(file,{retries:{retries:20,minTimeout:20,maxTimeout:150}})

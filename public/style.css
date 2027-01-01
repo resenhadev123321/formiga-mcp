@@ -32,3 +32,10 @@ main{margin-left:236px}header{padding:22px clamp(22px,5vw,70px);border-bottom:1p
 @media(prefers-reduced-motion:no-preference){.talk .panel{animation:form-in .18s ease-out}@keyframes form-in{from{opacity:.7;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}}
 
 .language-control{position:relative;display:inline-flex;flex-shrink:0;vertical-align:middle}.language-trigger{padding:9px 11px;gap:6px;white-space:nowrap}.language-trigger svg{width:16px;height:16px}.language-menu{position:absolute;right:0;top:calc(100% + 8px);width:218px;background:var(--white);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:5px;box-shadow:0 12px 35px #0004;z-index:1000}.language-menu[hidden]{display:none}.language-menu button{display:flex;justify-content:space-between;gap:8px;width:100%;padding:8px 10px;font-weight:500;text-align:left;border-radius:7px}.language-menu button[aria-pressed=true]{background:var(--acid);color:#161a1d}.language-menu button span:last-child{font:11px Mono,monospace;opacity:.8;white-space:nowrap}.theme-float{display:flex;gap:6px}.talk .actions{flex-wrap:wrap}.brand+.actions .language-control{margin-left:auto}@media(max-width:480px){header .row{gap:4px}header{padding:12px}header .language-trigger{padding:8px}.talk .language-menu{right:0}.theme-float{right:10px;top:8px}}
+
+.database-secret{position:relative;margin-top:7px}
+.database-secret input{padding-right:52px}
+.database-secret input::-ms-reveal{display:none}
+.database-secret button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:38px;color:var(--grey)}
+.database-secret button[aria-pressed=true]{color:var(--blue)}
+#cfg-status:empty{display:none}

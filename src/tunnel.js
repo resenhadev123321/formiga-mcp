@@ -89,7 +89,16 @@ export function cloudflareTunnel(options={}){
 
  let child=null
  let pending=null
- let stopping=false
+ let generation=0,retry,attempts=0
+ function reconnect(port,id){
+  if(!options.reconnect||id!==generation||retry)return
+  const delay=Math.min((options.retryMs||3000)*2**attempts++,60000)
+  retry=setTimeout(()=>{
+   retry=null
+   if(id===generation)void ensure(port)
+  },delay)
+  retry.unref()
+ }
 
  function snapshot(){
   return {
@@ -136,13 +145,14 @@ export function cloudflareTunnel(options={}){
  }
 
  function stop(){
-  stopping=true
+  generation++
+  clearTimeout(retry);retry=null;attempts=0
   pending=null
   if(child){
    const proc=child
    child=null
    try{proc.kill('SIGTERM')}catch{}
-   setTimeout(()=>{try{if(!proc.killed)proc.kill('SIGKILL')}catch{}},3000).unref()
+   setTimeout(()=>{try{if(proc.exitCode===null&&proc.signalCode===null)proc.kill('SIGKILL')}catch{}},3000).unref()
   }
   state.url=''
   state.error=''
@@ -157,11 +167,12 @@ export function cloudflareTunnel(options={}){
   if(child&&state.url&&state.status==='connected')return snapshot()
   if(pending)return pending
 
-  stopping=false
+  clearTimeout(retry);retry=null
+  const id=++generation
   pending=(async()=>{
    try{
     const bin=await ensureBinary()
-    if(stopping)return snapshot()
+    if(id!==generation)return snapshot()
     state.status='starting'
     state.error=''
     state.url=''
@@ -192,26 +203,30 @@ export function cloudflareTunnel(options={}){
      proc.stderr?.on('data',onData)
      proc.once('error',err=>finish(Object.assign(err,{publicMessage:'Não foi possível executar o cloudflared.'})))
      proc.once('exit',code=>{
-      if(child===proc)child=null
+      if(child!==proc||id!==generation){finish(null,'');return}
+      child=null
       if(!settled)finish(Object.assign(new Error('cloudflared encerrou ('+code+').'),{publicMessage:'O túnel Cloudflare encerrou antes de conectar.'}))
-      else if(!stopping){state.url='';state.status='stopped'}
+      else{state.url='';state.status='stopped';state.startedAt=null;reconnect(port,id)}
      })
     })
 
-    if(stopping){stop();return snapshot()}
+    if(id!==generation||child!==proc)return snapshot()
+    attempts=0
     state.url=url
     state.status='connected'
     state.startedAt=new Date().toISOString()
     if(onUrl)try{await onUrl(url)}catch{}
     return snapshot()
    }catch(e){
-    if(child){try{child.kill('SIGTERM')}catch{};child=null}
+    if(id!==generation)return snapshot()
+    if(child){const proc=child;child=null;try{proc.kill('SIGTERM')}catch{}}
+    reconnect(port,id)
     state.url=''
     state.status='error'
     state.error=e.publicMessage||'Falha ao iniciar o túnel Cloudflare.'
     throw e
    }finally{
-    pending=null
+    if(id===generation)pending=null
    }
   })()
 

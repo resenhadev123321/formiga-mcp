@@ -1,7 +1,7 @@
 {
   "name": "formiga-mcp",
   "productName": "Formiga MCP",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Formulários conversacionais privados para agentes de IA",
   "author": "Formiga MCP",
   "repository": "resenhadev123321/formiga-mcp",
@@ -74,6 +74,10 @@
       "signExecutable": false
     },
     "extraResources": [
+      {
+        "from": "build/icon.png",
+        "to": "icon.png"
+      },
       {
         "from": "build/formiga-mcp.cjs",
         "to": "formiga-mcp.cjs"

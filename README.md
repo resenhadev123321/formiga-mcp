@@ -137,6 +137,12 @@ Na primeira execução, o app desktop cria `~/.formiga-mcp/.env` (no Windows: `%
 
 Para rodar apenas a versão Node.js, crie a pasta e copie o arquivo [`.env.example`](.env.example) para lá. Variáveis de ambiente do processo têm precedência sobre o `.env`.
 
+### Salvar e aplicar pelo painel
+
+Em **Ajustes → Configuração do servidor**, selecione o banco e clique em **Salvar configurações**. O servidor verifica a nova conexão e a porta antes de substituir a configuração em uso. O painel, os formulários e os bots passam a usar o banco selecionado na mesma sessão. Cada banco mantém seus próprios registros. Clientes MCP que já estavam abertos precisam se reconectar para ler o novo arquivo.
+
+Para o Neon, selecione `postgres` e cole a URL PostgreSQL completa. O campo oculta a URL com pontos. O olho mostra a URL digitada ou recupera a salva sob demanda no painel local autenticado. Deixe o campo vazio para manter a URL salva. A máscara é visual e a conexão fica em texto no arquivo local `.env`.
+
 ### Opções de banco de dados
 
 | Variável | Descrição |
@@ -150,7 +156,7 @@ Para rodar apenas a versão Node.js, crie a pasta e copie o arquivo [`.env.examp
 | `FORMIGA_HOME` | Variável de processo para trocar o diretório de configuração e dados (use o mesmo valor no servidor MCP). |
 
 > [!WARNING]
-> - Para PostgreSQL (Neon, Supabase ou outro provedor), a conta precisa criar e usar as tabelas `formiga_forms` e `formiga_responses` em um esquema **privado**, sem concessões para clientes anônimos.
+> - Para PostgreSQL (Neon, Supabase ou outro provedor), a conta precisa criar e usar as tabelas `formiga_forms`, `formiga_urls` e `formiga_responses` em um esquema **privado**, sem concessões para clientes anônimos.
 > - Trocar `STORE` **não migra** registros antigos; os dados anteriores permanecem na origem.
 > - Encerre o aplicativo e os clientes MCP antes de fazer backup da base local.
 > - A senha criada na interface é salva como hash `scrypt` em `admin.json`, mas se `ADMIN_PASSWORD` estiver no `.env`, ela terá prioridade. O painel não criptografa os arquivos do banco.
@@ -170,7 +176,11 @@ Para rodar apenas a versão Node.js, crie a pasta e copie o arquivo [`.env.examp
 
 ## 🌐 Publicar apenas formulários
 
-Para disponibilizar seus formulários na internet sem expor o painel administrativo:
+Com o túnel ativo, o **X** fecha a janela e mantém o Formiga MCP rodando em segundo plano. Para reabrir o painel, clique no ícone da bandeja ou inicie o aplicativo novamente. Para desligar tudo, use **Encerrar Formiga MCP e parar o túnel** na bandeja. Em **Conexões → Parar túnel**, você pode interromper apenas o túnel até iniciá-lo manualmente ou reiniciar o serviço.
+
+O túnel encaminha as requisições ao servidor de formulários no PC. O Neon armazena os dados. Mesmo com um banco em nuvem, o PC precisa continuar ligado, sem suspensão e com internet. Uma nova conexão do Quick Tunnel pode gerar outro endereço. Nesse caso, confira os links antes de compartilhá-los novamente.
+
+Para usar um domínio próprio sem expor o painel administrativo, configure a porta e a URL pelo painel ou edite o arquivo abaixo e reinicie o serviço.
 
 ```env
 PUBLIC_PORT=4311
@@ -295,7 +305,7 @@ DISCORD_INCLUDE_ANSWERS=false
 
 ## ✈️ Telegram (opcional)
 
-Crie um bot com o **@BotFather** e preencha `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` (opcional, para publicação e notificações) e `TELEGRAM_ADMINS` (IDs separados por vírgula). Reinicie o aplicativo.
+Crie um bot com o **@BotFather** e preencha em **Ajustes** `TELEGRAM_TOKEN`, `TELEGRAM_CHAT_ID` (opcional, para publicação e notificações) e `TELEGRAM_ADMINS` (IDs separados por vírgula). Clique em **Salvar configurações**.
 
 O bot funciona por **long polling** (não precisa de webhook público). Respostas e comandos administrativos são aceitos **apenas no chat privado**. Os comandos usam **sublinhado (`_`)**.
 

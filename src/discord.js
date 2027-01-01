@@ -1,33 +1,35 @@
 import {commands,publicCommands,extraCommand,applyRules} from './discord-commands.js'
 import {cfg} from './config.js'
-export function discord(db){
- const state={status:'Desligado',notify:()=>{},close:()=>{}}
- if(!cfg.DISCORD_TOKEN)return state
- if(!cfg.DISCORD_GUILD_ID){state.status='Falta DISCORD_GUILD_ID';return state}
+export function discord(db,config=cfg){
+ let stopped=false
+ const state={status:'Desligado',notify:()=>{},close:()=>{stopped=true}}
+ if(!config.DISCORD_TOKEN)return state
+ if(!config.DISCORD_GUILD_ID){state.status='Falta DISCORD_GUILD_ID';return state}
  state.status='Conectando'
- const admins=(cfg.DISCORD_ADMINS||'').split(',').map(x=>x.trim())
+ const admins=(config.DISCORD_ADMINS||'').split(',').map(x=>x.trim())
  async function connect(){
   const {Client,GatewayIntentBits,Events,MessageFlags,ModalBuilder,TextInputBuilder,TextInputStyle,ActionRowBuilder}=await import('discord.js')
+  if(stopped)return
   const bot=new Client({intents:[GatewayIntentBits.Guilds],allowedMentions:{parse:[]}})
   state.close=()=>bot.destroy()
   bot.on('error',()=>state.status='Erro de conexão')
   bot.once(Events.ClientReady,async()=>{
    try{
-    const guild=await bot.guilds.fetch(cfg.DISCORD_GUILD_ID)
+    const guild=await bot.guilds.fetch(config.DISCORD_GUILD_ID)
     for(const command of commands)await guild.commands.create(command)
     state.status='Conectado'
    }catch{state.status='Confira servidor e permissões'}
   })
   state.notify=async row=>{
-   if(!cfg.DISCORD_CHANNEL_ID||!bot.isReady())return
+   if(!config.DISCORD_CHANNEL_ID||!bot.isReady())return
    try{
-    const channel=await bot.channels.fetch(cfg.DISCORD_CHANNEL_ID)
-    if(channel?.guildId!==cfg.DISCORD_GUILD_ID||!channel.isTextBased())return
-    await channel.send({content:('Nova resposta • '+row.title+' • '+row.source+(cfg.DISCORD_INCLUDE_ANSWERS==='true'?'\n'+JSON.stringify(row.answers):'')).slice(0,1900),allowedMentions:{parse:[]}})
+    const channel=await bot.channels.fetch(config.DISCORD_CHANNEL_ID)
+    if(channel?.guildId!==config.DISCORD_GUILD_ID||!channel.isTextBased())return
+    await channel.send({content:('Nova resposta • '+row.title+' • '+row.source+(config.DISCORD_INCLUDE_ANSWERS==='true'?'\n'+JSON.stringify(row.answers):'')).slice(0,1900),allowedMentions:{parse:[]}})
    }catch{state.status='Erro ao notificar'}
   }
   bot.on(Events.InteractionCreate,async i=>{
-   if(i.guildId!==cfg.DISCORD_GUILD_ID)return
+   if(i.guildId!==config.DISCORD_GUILD_ID)return
    const reply=content=>i.reply({flags:MessageFlags.Ephemeral,content:content.slice(0,1900),allowedMentions:{parse:[]}})
    try{
     if(i.isModalSubmit()&&i.customId.startsWith('formiga:')){
@@ -62,7 +64,7 @@ export function discord(db){
     await i.showModal(modal)
    }catch(e){if(i.deferred)await i.editReply(e.publicMessage||'Não foi possível concluir.').catch(()=>{});else if(!i.replied&&!i.isAutocomplete())await reply(e.publicMessage||'Não foi possível concluir. Confira os parâmetros e permissões.').catch(()=>{})}
   })
-  await bot.login(cfg.DISCORD_TOKEN)
+  await bot.login(config.DISCORD_TOKEN)
  }
  connect().catch(()=>state.status='Falha de conexão')
  return state

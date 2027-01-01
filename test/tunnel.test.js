@@ -4,8 +4,11 @@ import {EventEmitter} from 'node:events'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import {cloudflareTunnel,extractTunnelUrl} from '../src/tunnel.js'
-import {openStore} from '../src/db.js'
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'formiga-tun-db-'))
+process.env.FORMIGA_HOME=dir
+const {cloudflareTunnel,extractTunnelUrl}=await import('../src/tunnel.js')
+const {openStore}=await import('../src/db.js')
+test.after(()=>fs.rmSync(dir,{recursive:true,force:true}))
 
 function fakeSpawn(emitText){
  let lastArgs=null,killed=false
@@ -60,10 +63,8 @@ test('Cloudflare Tunnel: download blocks redirects to untrusted hosts',async()=>
 })
 
 test('DB syncTunnelUrls updates local and old trycloudflare URLs while preserving custom domains',async()=>{
- const dir=fs.mkdtempSync(path.join(os.tmpdir(),'formiga-tun-db-'))
- process.env.FORMIGA_HOME=dir
+ const db=await openStore('sqlite')
  try{
-  const db=await openStore('sqlite')
   const f=await db.save({title:'Tunnel DB',active:true,questions:[{label:'Ok?',type:'text'}]})
   await db.createUrl(f.id,'http://127.0.0.1:4310','local-link')
   await db.createUrl(f.id,'https://old-abc.trycloudflare.com','old-cf')
@@ -75,6 +76,27 @@ test('DB syncTunnelUrls updates local and old trycloudflare URLs while preservin
   assert.equal(bySlug['local-link'],'https://new-xyz.trycloudflare.com/f/local-link')
   assert.equal(bySlug['old-cf'],'https://new-xyz.trycloudflare.com/f/old-cf')
   assert.equal(bySlug['custom-dom'],'https://forms.meudominio.com/f/custom-dom')
-  await db.close()
- }finally{fs.rmSync(dir,{recursive:true,force:true})}
+ }finally{await db.close()}
+})
+
+test('Reconecta após queda e cancela novas tentativas ao parar',async t=>{
+ const children=[]
+ const tunnel=cloudflareTunnel({findBin:()=>'/fake/cloudflared',reconnect:true,retryMs:10,spawn:()=>{
+  const proc=new EventEmitter()
+  proc.stderr=new EventEmitter()
+  proc.kill=()=>proc.emit('exit',0)
+  children.push(proc)
+  queueMicrotask(()=>proc.stderr.emit('data','https://formiga-'+children.length+'.trycloudflare.com'))
+  return proc
+ }})
+ t.after(()=>tunnel.close())
+ await tunnel.start(14999)
+ children[0].emit('exit',1)
+ await new Promise(resolve=>setTimeout(resolve,50))
+ assert.equal(tunnel.status().url,'https://formiga-2.trycloudflare.com')
+ children[1].emit('exit',1)
+ tunnel.stop()
+ await new Promise(resolve=>setTimeout(resolve,50))
+ assert.equal(children.length,2)
+ assert.equal(tunnel.status().status,'stopped')
 })
