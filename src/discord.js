@@ -1,4 +1,5 @@
 import {commands,publicCommands,extraCommand,applyRules} from './discord-commands.js'
+import {visibleTo} from './db.js'
 import {cfg,publicUrl} from './config.js'
 export function discord(db,config=cfg,{getPublicUrl=()=>publicUrl}={}){
  let stopped=false
@@ -13,14 +14,17 @@ export function discord(db,config=cfg,{getPublicUrl=()=>publicUrl}={}){
   const bot=new Client({intents:[GatewayIntentBits.Guilds],allowedMentions:{parse:[]}})
   state.close=()=>{stopped=true;state.status='Desligado';return bot.destroy()}
   bot.on('error',()=>{if(!stopped)state.status='Erro de conexão'})
-  bot.once(Events.ClientReady,async()=>{
+  state.sync=async()=>{
    if(stopped)return
    try{
     const guild=await bot.guilds.fetch(config.DISCORD_GUILD_ID)
-    for(const command of commands){if(stopped)return;await guild.commands.create(command)}
+    if(stopped)throw Error('Bot desligado')
+    const registered=await guild.commands.set(commands)
     if(!stopped)state.status='Conectado'
-   }catch{state.status='Confira servidor e permissões'}
-  })
+    return registered.size
+   }catch(e){state.status='Erro ao registrar comandos (Discord '+(Number(e.code)||'indisponível')+')';throw Error(state.status)}
+  }
+  bot.once(Events.ClientReady,()=>{void state.sync().catch(()=>{})})
   state.notify=async row=>{
    if(stopped||!config.DISCORD_CHANNEL_ID||!bot.isReady())return
    try{
@@ -36,7 +40,7 @@ export function discord(db,config=cfg,{getPublicUrl=()=>publicUrl}={}){
     if(i.isModalSubmit()&&i.customId.startsWith('formiga:')){
      const [,id,revision]=i.customId.split(':')
      const form=await db.get(id)
-     if(!form?.active||form.revision!==revision)return await reply('Formulário alterado ou fechado.')
+     if(!visibleTo(form,'discord')||form.revision!==revision)return await reply('Formulário alterado ou fechado.')
      const row=await db.submit(id,{revision,answers:form.questions.map((_,k)=>i.fields.getTextInputValue('q'+k))},'discord')
      void state.notify(row)
      const actions=await applyRules(i,form,row)
@@ -47,13 +51,13 @@ export function discord(db,config=cfg,{getPublicUrl=()=>publicUrl}={}){
     if(read&&!admins.includes(i.user.id))return await (i.isAutocomplete()?i.respond([]):reply('Sem permissão.'))
     if(i.isAutocomplete()){
      const term=i.options.getFocused().toLowerCase()
-     return await i.respond((await db.forms()).filter(f=>(read||f.active)&&f.title.toLowerCase().includes(term)).slice(0,25).map(f=>({name:f.title,value:f.id})))
+     return await i.respond((await db.forms()).filter(f=>(read||visibleTo(f,'discord'))&&f.title.toLowerCase().includes(term)).slice(0,25).map(f=>({name:f.title,value:f.id})))
     }
     if(!i.isChatInputCommand())return
     if(!['formiga','formiga-dados'].includes(i.commandName))return await extraCommand(i,db,state,reply)
     const id=i.options.getString('id')
     const f=await db.get(id)
-    if(!f||(!f.active&&!read))return await reply('Indisponível.')
+    if(!f||(!visibleTo(f,'discord')&&!read))return await reply('Indisponível.')
     if(read)return await reply(JSON.stringify(await db.responses(id,3),null,2))
     if(f.questions.length>5||f.questions.some(q=>q.options.join(' / ').length>100))return await reply('Este formulário precisa ser respondido pelo link web. '+getPublicUrl()+'/f/'+f.id)
     const modal=new ModalBuilder().setCustomId('formiga:'+id+':'+f.revision).setTitle(f.title.slice(0,45))

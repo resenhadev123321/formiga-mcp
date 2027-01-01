@@ -108,13 +108,30 @@ const templates=[
 function forms(){
  const list=state.forms
  shell(title('Formulários',list.length?list.length+' no total · '+list.filter(f=>f.active).length+' recebendo respostas':'Crie, compartilhe e acompanhe as conversas.',`<div class="actions">${state.ai?button('ai-draft','sparkles','Criar com IA'):''}${button('new','plus','Novo formulário','primary')}</div>`)+
- (list.length?`<div class="grid">${list.map(f=>`<article class="panel stack card">
- <div class="between"><span class="badge ${f.active?'':'off'}">${f.active?'Ativo':'Pausado'}</span><div class="actions">${btn('edit','pencil','Editar',f.id)}${btn('toggle',f.active?'pause':'play',f.active?'Pausar':'Ativar',f.id)}</div></div>
+ (list.length?`<div class="between wrap selection-bar"><label class="row"><input type="checkbox" id="all-forms"> Selecionar todos</label>
+ <button type="button" class="line danger" data-action="delete-forms" disabled>${icon('trash-2')}<span>Excluir selecionados</span><span id="selection-count"></span></button></div>
+ <dialog id="delete-dialog" class="panel" aria-labelledby="delete-heading"><div class="stack">
+ <h2 id="delete-heading">Excluir formulários selecionados?</h2><ul translate="no"></ul><p id="delete-summary"></p>
+ <p>As respostas e os links também serão excluídos. Esta ação não pode ser desfeita.</p>
+ <div class="actions">${button('cancel-delete','x','Cancelar','line')}${button('confirm-delete','trash-2','Excluir definitivamente','line danger')}</div><div role="alert" class="error"></div></div></dialog>
+ <div class="grid">${list.map(f=>`<article class="panel stack card">
+ <div class="between"><div class="row"><input class="pick-form" type="checkbox" value="${h(f.id)}" aria-label="Selecionar ${h(f.title)}"><span class="badge ${f.active?'':'off'}">${f.active?'Ativo':'Pausado'}</span></div><div class="actions">${btn('edit','pencil','Editar',f.id)}${btn('toggle',f.active?'pause':'play',f.active?'Pausar':'Ativar',f.id)}</div></div>
  <div><h2 translate="no">${h(f.title)}</h2><p>${f.questions.length} perguntas</p></div>
  <div><span class="number">${f.count}</span> respostas</div>
  <div class="foot between"><div class="actions">${button('results','inbox','Ver respostas','line',f.id)}${f.active?button('talk','message-circle','Responder','dark',f.id):''}</div>${btn('share','share-2','Compartilhar',f.id)}</div></article>`).join('')}</div>`:
  `<section class="banner"><div class="stack"><span class="tag">Primeiros passos</span><h2>Uma pergunta<br>de cada vez.</h2><p>Escreva as perguntas. A Formiga organiza cada conversa em uma resposta estruturada.</p><div>${button('new','plus','Começar do zero','dark')}</div></div>${art}</section>
  <h3>Ou comece com um modelo</h3><div class="grid">${templates.map((t,i)=>`<button class="panel template" data-action="template" data-id="${i}"><span class="tile">${icon(i?'clipboard-list':'messages-square')}</span><span class="grow"><b>${t.title}</b><small>${t.questions.length} perguntas · Editável</small></span>${icon('arrow-up-right')}</button>`).join('')}</div>`))
+ if(!list.length)return
+ const all=$('#all-forms'),boxes=[...document.querySelectorAll('.pick-form')]
+ const update=()=>{
+  const count=boxes.filter(b=>b.checked).length
+  all.checked=count===boxes.length
+  all.indeterminate=count>0&&!all.checked
+  $('#selection-count').textContent=count?'('+count+')':''
+  $('[data-action="delete-forms"]').disabled=!count
+ }
+ all.onchange=()=>{for(const b of boxes)b.checked=all.checked;update()}
+ for(const b of boxes)b.onchange=update
 }
 function editor(){
  epoch++
@@ -251,8 +268,11 @@ function serverFields(){
  ]
  const field=([k,t])=>{
   const token=k.endsWith('_TOKEN')
-  const placeholder=token?(saved[k]?'Token salvo — vazio mantém':'Cole o token'):''
-  return `<label>${t}<input id="cfg-${k}" type="${token?'password':'text'}" value="${h(state.config[k])}" placeholder="${h(placeholder)}"></label>`
+  if(token)return `<div><label for="cfg-${k}">${t}</label>
+  <div class="database-secret"><input id="cfg-${k}" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" placeholder="${saved[k]?'••••••••••••••••':'Cole o token'}">
+  <button type="button" class="icon" data-action="toggle-token" data-id="${k}" aria-controls="cfg-${k}" aria-label="Mostrar token" title="Mostrar token" aria-pressed="false">${icon('eye')}</button></div>
+  ${saved[k]?'<small>Vazio mantém o valor atual</small>':''}</div>`
+  return `<label>${t}<input id="cfg-${k}" type="text" value="${h(state.config[k])}"></label>`
  }
  const mode=state.config.HOSTING_MODE||''
  const cloud=mode==='cloud'
@@ -278,7 +298,8 @@ function serverFields(){
  <div class="database-secret"><input id="cfg-DATABASE_URL" type="password" autocomplete="new-password" autocapitalize="none" spellcheck="false" maxlength="4096" placeholder="${saved.DATABASE_URL?'••••••••••••••••':'Cole a URL postgresql:// do Neon ou Supabase'}">
  <button type="button" class="icon" data-action="toggle-db" aria-controls="cfg-DATABASE_URL" aria-label="Mostrar URL PostgreSQL" title="Mostrar URL PostgreSQL" aria-pressed="false">${icon('eye')}</button></div>
  ${saved.DATABASE_URL?'<small>URL salva. Deixe em branco para manter.</small>':''}</div>
- <div id="local-bots" class="stack">${fields.map(field).join('')}</div>
+ <div id="local-bots" class="stack">${fields.filter(([k])=>k.startsWith('DISCORD_')).map(field).join('')}${button('discord-sync','refresh-cw','Sincronizar comandos Discord','line')}<div id="discord-sync-status" role="status" aria-live="polite"></div>
+ ${fields.filter(([k])=>k.startsWith('TELEGRAM_')).map(field).join('')}${button('telegram-sync','refresh-cw','Sincronizar comandos Telegram','line')}<div id="telegram-sync-status" role="status" aria-live="polite"></div></div>
  ${button('configsave','save','Salvar configurações','primary')}
  <div id="cfg-status" role="status" aria-live="polite"></div>
  <small>As alterações são aplicadas ao salvar. Trocar de banco não transfere os dados.</small></div>`
@@ -296,6 +317,20 @@ function maskDatabase(){
  lucide.createIcons()
 }
 window.addEventListener('blur',maskDatabase)
+function setTokenVisibility(k,visible){
+ if(!['DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k))return
+ const input=$('#cfg-'+k),eye=$('[data-action="toggle-token"][data-id="'+k+'"]')
+ if(!input||!eye)return
+ input.type=visible?'text':'password'
+ eye.setAttribute('aria-pressed',String(visible))
+ eye.title=visible?'Ocultar token':'Mostrar token'
+ eye.setAttribute('aria-label',eye.title)
+ eye.innerHTML=icon(visible?'eye-off':'eye')
+ lucide.createIcons()
+}
+function maskTokens(){for(const k of ['DISCORD_TOKEN','TELEGRAM_TOKEN'])if($('#cfg-'+k)?.type==='text')setTokenVisibility(k,false)}
+window.addEventListener('blur',maskTokens)
+document.addEventListener('visibilitychange',()=>{if(document.hidden)maskTokens()})
 async function toggleDatabase(){
  const input=$('#cfg-DATABASE_URL')
  if(input.type==='text')return maskDatabase()
@@ -324,6 +359,7 @@ function settings(){
  if(!android){
   const mode=$('#cfg-hosting')
   const updateHosting=()=>{
+   maskTokens()
    const cloud=mode.value==='cloud'
    $('#cloud-help').classList.toggle('hidden',!cloud)
    $('#hosting-url').classList.toggle('hidden',['local','tunnel'].includes(mode.value))
@@ -400,9 +436,16 @@ async function action(a,id){
   catch(e){if(status.isConnected)status.textContent=e.message}
   return
  }
+ case 'discord-sync':case 'telegram-sync':{
+  const platform=a==='discord-sync'?'discord':'telegram'
+  const status=$('#'+a+'-status'),control=$('[data-action="'+a+'"]');control.disabled=true;status.textContent='Sincronizando comandos…';
+  try{const result=await api('/api/'+platform+'/sync',{});status.textContent=result.count+' comandos registrados com sucesso.'}catch(e){status.textContent=e.message}finally{control.disabled=false}return
+ }
  case 'toggle-db':return toggleDatabase()
+ case 'toggle-token':return setTokenVisibility(id,$('#cfg-'+id)?.type==='password')
  case 'configsave':{
   maskDatabase()
+  maskTokens()
   const panel=$('#server-settings'),status=$('#cfg-status')
   const values={STORE:$('#cfg-store').value,HOSTING_MODE:$('#cfg-hosting').value}
   for(const input of panel.querySelectorAll('input'))values[input.id.slice(4)]=input.value.trim()
@@ -498,6 +541,36 @@ async function action(a,id){
   await api('/api/urls',{formId:id,slug})
   notify('URL criada no banco de dados.')
   await go('forms');return share(state.forms.find(x=>x.id===id)||f)
+ }
+ case 'delete-forms':{
+  const dialog=$('#delete-dialog')
+  const ids=new Set([...document.querySelectorAll('.pick-form:checked')].map(b=>b.value))
+  if(!ids.size)return
+  if(ids.size>500)return notify('Selecione até 500 formulários por vez.')
+  const items=state.forms.filter(f=>ids.has(f.id))
+  dialog.querySelector('ul').innerHTML=items.map(f=>'<li>'+h(f.title)+'</li>').join('')
+  $('#delete-summary').textContent=items.length+' formulário(s) · '+items.reduce((n,f)=>n+f.count,0)+' resposta(s) · '+state.urls.filter(u=>ids.has(u.formId)).length+' URL(s)'
+  dialog.querySelector('.error').textContent=''
+  dialog.dataset.ids=JSON.stringify([...ids])
+  dialog.showModal()
+  return
+ }
+ case 'cancel-delete':return $('#delete-dialog').close()
+ case 'confirm-delete':{
+  const dialog=$('#delete-dialog')
+  if(!dialog?.open)return
+  const cancel=dialog.querySelector('[data-action=cancel-delete]')
+  cancel.disabled=true
+  dialog.oncancel=e=>e.preventDefault()
+  try{
+   const result=await api('/api/forms/delete',{ids:JSON.parse(dialog.dataset.ids)})
+   dialog.close()
+   selected='';offset=0
+   await go('forms')
+   notify(result.count+' formulário(s) excluído(s).')
+  }catch(e){if(dialog.open)dialog.querySelector('.error').textContent=e.message;else throw e}
+  finally{cancel.disabled=false;dialog.oncancel=null}
+  return
  }
  case 'delete-url':{
   const owner=(state.urls||[]).find(u=>u.slug===id)?.formId

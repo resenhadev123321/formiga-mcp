@@ -16,7 +16,7 @@ test('Discord simulado: modal, envio, notificação e acesso do administrador',a
  const registered=[]
  t.mock.method(Client.prototype,'login',async function(){
   bot=this
-  bot.guilds.fetch=async()=>({commands:{create:async info=>registered.push(info.name)}})
+  bot.guilds.fetch=async()=>({commands:{set:async infos=>{registered.push(...infos.map(info=>info.name));return new Map(infos.map(info=>[info.name,info]))}}})
   bot.channels.fetch=async()=>({guildId:'100',isTextBased:()=>true,send:async data=>notification=data})
   bot.isReady=()=>true
   bot.emit(Events.ClientReady)
@@ -24,7 +24,7 @@ test('Discord simulado: modal, envio, notificação e acesso do administrador',a
  const state=discord(db)
  t.after(async()=>{await state.close();fs.rmSync(dir,{recursive:true,force:true})})
  for(let i=0;i<50&&state.status!=='Conectado';i++)await sleep(30)
- assert.equal(registered.length,15)
+ assert.equal(registered.length,16)
  assert.ok(registered.includes('formiga-regra'))
  const base={guildId:'100',isModalSubmit:()=>false,isAutocomplete:()=>false,isChatInputCommand:()=>true,user:{id:'101'},options:{getString:()=>form.id},reply:async data=>answer=data}
  const dispatch=async event=>{
@@ -33,6 +33,19 @@ test('Discord simulado: modal, envio, notificação e acesso do administrador',a
  }
  await dispatch({commandName:'formiga',showModal:async m=>modal=m.toJSON()})
  assert.equal(modal.title,'Feedback')
+ const hide={commandName:'formiga-visibilidade',options:{getString:()=>form.id,getBoolean:()=>false}}
+ await dispatch(hide)
+ assert.equal(answer.content,'Sem permissão.')
+ await dispatch({...hide,user:{id:'300'}})
+ assert.match(answer.content,/Oculto/)
+ let choices
+ await dispatch({commandName:'formiga',isAutocomplete:()=>true,options:{getFocused:()=>''},respond:async rows=>choices=rows})
+ assert.deepEqual(choices,[])
+ await dispatch({commandName:'formiga'})
+ assert.equal(answer.content,'Indisponível.')
+ await dispatch({customId:modal.custom_id,isModalSubmit:()=>true})
+ assert.match(answer.content,/fechado/)
+ await db.setVisibility(form.id,'discord',true)
  await dispatch({customId:modal.custom_id,isModalSubmit:()=>true,fields:{getTextInputValue:()=>'conteúdo de teste'}})
  assert.equal(answer.content,'Resposta salva.')
  assert.equal((await db.responses(form.id))[0].source,'discord')

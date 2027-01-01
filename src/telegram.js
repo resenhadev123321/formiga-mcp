@@ -3,9 +3,9 @@ import path from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {cfg,home,publicUrl} from './config.js'
 import {draftAI,summarizeAI,aiSettings} from './ai.js'
-import {validateAnswer} from './db.js'
+import {validateAnswer,visibleTo} from './db.js'
 import {csvCell} from './csv.js'
-const descriptions={formiga:'Responder formulário',formiga_dados:'Consultar respostas',formiga_criar:'Criar formulário',formiga_ia:'Gerar formulário com IA',formiga_listar:'Listar formulários',formiga_resumo:'Resumir respostas',formiga_exportar:'Exportar JSON ou CSV',formiga_publicar:'Publicar formulário',formiga_fechar:'Fechar formulário',formiga_status:'Estado do bot',formiga_config:'Consultar configuração',formiga_ajuda:'Exibir ajuda',formiga_regra:'Criar regra de advertência',formiga_regras:'Listar regras',formiga_regra_remover:'Remover regra',cancelar:'Cancelar resposta'}
+const descriptions={formiga_visibilidade:'Listar ou alterar visibilidade: ID mostrar ou ID ocultar (admin)',formiga:'Responder formulário',formiga_dados:'Consultar respostas',formiga_criar:'Criar formulário',formiga_ia:'Gerar formulário com IA',formiga_listar:'Listar formulários',formiga_resumo:'Resumir respostas',formiga_exportar:'Exportar JSON ou CSV',formiga_publicar:'Publicar formulário',formiga_fechar:'Fechar formulário',formiga_status:'Estado do bot',formiga_config:'Consultar configuração',formiga_ajuda:'Exibir ajuda',formiga_regra:'Criar regra de advertência',formiga_regras:'Listar regras',formiga_regra_remover:'Remover regra',cancelar:'Cancelar resposta'}
 const publicNames=new Set(['formiga','formiga_listar','formiga_ajuda','cancelar','start'])
 export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=summarizeAI,poll=true}={}){
  const state={status:'Desligado',notify:async()=>{},close:()=>{},handle:async()=>{}}
@@ -23,8 +23,20 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
   if(!response.ok||!result.ok)throw Error('Telegram API: '+response.status)
   return result.result
  }
+ let syncing
+ state.sync=()=>{
+  if(syncing)return syncing
+  const commands=Object.entries(descriptions).map(([command,description])=>({command,description}))
+  syncing=(async()=>{
+   try{
+    if(await api('setMyCommands',{commands})!==true)throw Error('Registro não confirmado')
+    return commands.length
+   }catch{throw Error('Não foi possível sincronizar os comandos do Telegram. Confira o token e a conexão.')}
+  })().finally(()=>{syncing=undefined})
+  return syncing
+ }
  const send=(chat,text,extra={})=>api('sendMessage',{chat_id:chat,text:String(text).slice(0,3900),...extra})
- const list=async()=> (await db.forms()).filter(f=>f.active)
+ const list=async()=> (await db.forms()).filter(f=>visibleTo(f,'telegram'))
  const ask=(chat,s)=>{const q=s.form.questions[s.answers.length];return send(chat,(s.answers.length+1)+'/'+s.form.questions.length+' • '+q.label+(q.required?'':' (opcional: /pular)'),q.type==='choice'?{reply_markup:{keyboard:q.options.map(x=>[{text:x}]),resize_keyboard:true,one_time_keyboard:true}}:{reply_markup:{remove_keyboard:true}})}
  state.notify=async row=>{if(!config.TELEGRAM_CHAT_ID)return;try{await send(config.TELEGRAM_CHAT_ID,'Nova resposta • '+row.title+' • '+row.source)}catch{state.status='Erro ao notificar'}}
  state.handle=async update=>{
@@ -41,6 +53,11 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
    const s=sessions.get(user)
    if(s&&Date.now()-s.time>1800000)sessions.delete(user)
    if(sessions.has(user)&&(!name||name==='pular'||!Object.hasOwn(descriptions,name))){
+    const current=await db.get(s.form.id)
+    if(!visibleTo(current,'telegram')||current.revision!==s.form.revision){
+     sessions.delete(user)
+     return await send(chat,'Formulário indisponível ou alterado.',{reply_markup:{remove_keyboard:true}})
+    }
     const q=s.form.questions[s.answers.length]
     let value;try{value=validateAnswer(q,name==='pular'?'':m.text)}catch(e){return await send(chat,e.publicMessage||'Resposta inválida.')}
     s.answers.push(value);s.time=Date.now()
@@ -57,14 +74,29 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
    const get=async()=>{const f=await db.get(id);if(!f)throw Error('Formulário inexistente.');return f}
    switch(name){
     case 'start':case 'formiga_ajuda':return await send(chat,Object.entries(descriptions).filter(([n])=>admin||publicNames.has(n)).map(([n,d])=>'/'+n+' — '+d).join('\n')+'\nUse /formiga ID para responder.')
+    case 'formiga_visibilidade':{
+     if(!id){
+      let message='Use /formiga_visibilidade ID mostrar ou /formiga_visibilidade ID ocultar.'
+      for(const f of await db.forms()){
+       const line='\n\n'+f.title+' — '+(f.hiddenFrom?.includes('telegram')?'oculto':'visível')+(f.active?'':' (pausado)')+'\n'+f.id
+       if(message.length+line.length>3900){await send(chat,message);message=''}
+       message+=line
+      }
+      return await send(chat,message)
+     }
+     if(rest.length!==1||!['mostrar','ocultar'].includes(rest[0]))return await send(chat,'Use /formiga_visibilidade ID mostrar ou ID ocultar.')
+     const show=rest[0]==='mostrar'
+     const updated=await db.setVisibility(id,'telegram',show)
+     return await send(chat,updated.title+' — '+(!show?'Oculto no Telegram.':updated.active?'Visível no Telegram.':'Será visível no Telegram quando ativado.'))
+    }
     case 'formiga_listar':return await send(chat,(await list()).map(f=>f.title+'\n/formiga '+f.id).join('\n\n')||'Nenhum formulário ativo.')
-    case 'formiga':{if(!id)return await send(chat,(await list()).map(f=>f.title+'\n/formiga '+f.id).join('\n\n')||'Nenhum formulário ativo.');const f=await get();if(!f.active)throw Error('Formulário fechado.');for(const [key,value] of sessions)if(Date.now()-value.time>1800000)sessions.delete(key);if(sessions.size>=500&&!sessions.has(user))throw Error('Limite de sessões.');const session={form:f,answers:[],time:Date.now()};sessions.set(user,session);return await ask(chat,session)}
+    case 'formiga':{if(!id)return await send(chat,(await list()).map(f=>f.title+'\n/formiga '+f.id).join('\n\n')||'Nenhum formulário ativo.');const f=await db.get(id);if(!visibleTo(f,'telegram'))return await send(chat,'Formulário indisponível.');for(const [key,value] of sessions)if(Date.now()-value.time>1800000)sessions.delete(key);if(sessions.size>=500&&!sessions.has(user))throw Error('Limite de sessões.');const session={form:f,answers:[],time:Date.now()};sessions.set(user,session);return await ask(chat,session)}
     case 'formiga_dados':await get();return await send(chat,JSON.stringify(await db.responses(id,3),null,2))
     case 'formiga_criar':{const [title,label]=arg.split('|').map(x=>x.trim());const f=await db.save({title,active:false,questions:[{label,type:'text'}]});return await send(chat,'Rascunho: '+f.id)}
     case 'formiga_ia':{const f=await db.save(await aiDraft(arg));return await send(chat,'Rascunho: '+f.id)}
     case 'formiga_resumo':await get();return await send(chat,await aiSummary(await db.responses(id,30)))
     case 'formiga_exportar':{await get();const format=rest[0];if(!['json','csv'].includes(format))throw Error('Use ID json ou ID csv.');const rows=[];for(let offset=0;offset<10000;offset+=100){const batch=await db.responses(id,100,offset);rows.push(...batch);if(batch.length<100)break}const data=format==='json'?JSON.stringify(rows,null,2):['id,data,origem,pergunta,resposta',...rows.flatMap(r=>r.answers.map(a=>[r.id,r.created,r.source,a.question,a.value].map(csvCell).join(',')))].join('\n');if(Buffer.byteLength(data)>20e6)throw Error('Exportação muito grande.');const body=new FormData();body.set('chat_id',String(chat));body.set('document',new Blob([data]),'formiga.'+format);return await api('sendDocument',body,true)}
-    case 'formiga_publicar':{const f=await get();if(!config.TELEGRAM_CHAT_ID)throw Error('Configure o chat de notificações.');if(!f.active){const next=await db.save({...f,active:true},id);saveRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await send(config.TELEGRAM_CHAT_ID,f.title+'\nResponda no privado: /formiga '+id+(state.username?'\nhttps://t.me/'+state.username:''));return await send(chat,'Publicado.')}
+    case 'formiga_publicar':{const f=await get();if(f.hiddenFrom?.includes('telegram'))return await send(chat,'Mostre o formulário antes de publicar.');if(!config.TELEGRAM_CHAT_ID)throw Error('Configure o chat de notificações.');if(!f.active){const next=await db.save({...f,active:true},id);saveRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await send(config.TELEGRAM_CHAT_ID,f.title+'\nResponda no privado: /formiga '+id+(state.username?'\nhttps://t.me/'+state.username:''));return await send(chat,'Publicado.')}
     case 'formiga_fechar':{const f=await get();const next=await db.save({...f,active:false},id);saveRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r));return await send(chat,'Formulário fechado.')}
     case 'formiga_status':return await send(chat,'Telegram: '+state.status+' | Banco: '+db.kind+' | IA: '+(aiSettings().active||'desativada'))
     case 'formiga_config':return await send(chat,'Chat: '+(config.TELEGRAM_CHAT_ID||'não configurado')+' | Administradores: '+admins.size+' | Altere credenciais no painel local.')
@@ -79,7 +111,9 @@ export function telegram(db,{request=fetch,config=cfg,aiDraft=draftAI,aiSummary=
  state.status='Conectando'
  if(poll)void(async()=>{
   let offset=0
-  try{const me=await api('getMe');state.username=me.username;await api('setMyCommands',{commands:Object.entries(descriptions).map(([command,description])=>({command,description}))});state.status='Conectado'}catch{state.status='Falha de conexão';return}
+  try{const me=await api('getMe');state.username=me.username;state.status='Conectado'}catch{state.status='Falha de conexão';return}
+  // A falha no menu de comandos não deve interromper o recebimento de mensagens.
+  void state.sync().catch(()=>{})
   while(!controller.signal.aborted){
    try{const updates=await api('getUpdates',{offset,timeout:25,allowed_updates:['message']});for(const u of updates){offset=u.update_id+1;await state.handle(u)}state.status='Conectado'}catch{if(controller.signal.aborted)break;state.status='Erro de conexão';await new Promise(r=>setTimeout(r,3000))}
   }

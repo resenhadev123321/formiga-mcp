@@ -63,5 +63,11 @@ try{
    assert.equal(status,404)
    console.log('Rate limit da nuvem: proxy confiável e cabeçalho não confiável OK')
   }finally{await proxied.close()}
+  await db.setVisibility(f.id,"telegram",false)
+  await assert.rejects(db.submit(f.id,{revision:revised.revision,answers:["x"]},"telegram"))
+  await db.deleteForms([f.id])
+  assert.equal((await db.responses(f.id)).length,0)
+  assert.equal((await db.urls(f.id)).length,0)
+  console.log("PostgreSQL: exclusão e visibilidade OK")
  }finally{await db.close()}
 }finally{await pg.stop();fs.rmSync(dir,{recursive:true,force:true})}

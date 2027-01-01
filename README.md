@@ -7,8 +7,8 @@
 ### **Formulários conversacionais privados que viram dados estruturados para agentes de IA**
 
 <p>
-  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.1">
-    <img src="https://img.shields.io/badge/versão-0.7.1-f59e0b?style=for-the-badge" alt="Versão 0.7.1" />
+  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.5">
+    <img src="https://img.shields.io/badge/versão-0.7.5-f59e0b?style=for-the-badge" alt="Versão 0.7.5" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licença-MIT-10b981?style=for-the-badge" alt="Licença MIT" />
@@ -49,26 +49,26 @@ Você controla onde os dados ficam (**SQLite**, **JSON** ou **PostgreSQL**), pod
 
 ## 📦 Downloads
 
-Baixe os binários prontos diretamente da [Release v0.7.1](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.1):
+Baixe os binários prontos diretamente da [Release v0.7.5](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.7.5):
 
 | Plataforma | Arquivo | Tamanho | Requisitos | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| 🪟 **Windows** | `Formiga-MCP-0.7.1-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/Formiga-MCP-0.7.1-x64.exe) |
-| 🐧 **Linux** | `Formiga-MCP-0.7.1-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/Formiga-MCP-0.7.1-x86_64.AppImage) |
-| 🤖 **Android** | `Formiga-MCP-0.7.1.apk` | ~806 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/Formiga-MCP-0.7.1.apk) |
+| 🪟 **Windows** | `Formiga-MCP-0.7.5-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/Formiga-MCP-0.7.5-x64.exe) |
+| 🐧 **Linux** | `Formiga-MCP-0.7.5-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/Formiga-MCP-0.7.5-x86_64.AppImage) |
+| 🤖 **Android** | `Formiga-MCP-0.7.5.apk` | ~810 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/Formiga-MCP-0.7.5.apk) |
 
 > [!TIP]
 > **Verificação de integridade (SHA-256)**
 >
-> O arquivo [`SHA256SUMS-0.7.1.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.1/SHA256SUMS-0.7.1.txt) está anexado à release:
+> O arquivo [`SHA256SUMS-0.7.5.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.7.5/SHA256SUMS-0.7.5.txt) está anexado à release:
 >
 > ```text
-> 3ed15fb7bd1739e98b318b63b40f503d7fb171916f4af68b31ef15e9b08691c8  Formiga-MCP-0.7.1-x64.exe
-> 84cdf2e9433b0fff34ad3207bdc5748ca81d8aa2c2fe8dc59c9e22badb5b3da2  Formiga-MCP-0.7.1-x86_64.AppImage
-> 080932daadb1ab5e827e3d5026b97c8b91ef8b43fa0f540f6724b81b9f778f9d  Formiga-MCP-0.7.1.apk
+> 68b44c36f232424c64817272577fa64840636223389f536ae7c0190d335a9aff  Formiga-MCP-0.7.5-x64.exe
+> f1604316aeb2b4f8ab61e1eda6afd6ebcc55eac1fc74c79bc2fdcc518995ac03  Formiga-MCP-0.7.5-x86_64.AppImage
+> 9e09855c3ab8f17b9778cb2eefcc0ab3a764715e807f80aef9248368970499c1  Formiga-MCP-0.7.5.apk
 > ```
 >
-> No Linux: `sha256sum -c SHA256SUMS-0.7.1.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.7.1-x64.exe -Algorithm SHA256`
+> No Linux: `sha256sum -c SHA256SUMS-0.7.5.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.7.5-x64.exe -Algorithm SHA256`
 
 ---
 
@@ -301,6 +301,12 @@ DISCORD_ADMINS=123456789012345678,987654321098765432
 DISCORD_INCLUDE_ANSWERS=false
 ```
 
+### Visibilidade e exclusão
+
+Os formulários ativos começam visíveis. Cada bot guarda sua própria seleção no banco. Ocultar impede listar, abrir por ID ou enviar pelo bot, sem invalidar links web. Pausar interrompe as respostas em todos os canais.
+
+Em **Formulários**, marque os cartões e use **Excluir selecionados**. Confira os títulos antes de confirmar. A exclusão permanente remove também as respostas e URLs dos formulários escolhidos (até 500 por vez).
+
 ### Comandos registrados automaticamente
 
 | Comando | Função |
@@ -310,6 +316,7 @@ DISCORD_INCLUDE_ANSWERS=false
 | `/formiga-criar` | Cria rascunho manual com uma pergunta. |
 | `/formiga-ia` | Gera rascunho de formulário via IA configurada. |
 | `/formiga-listar` | Lista os formulários. |
+| `/formiga-visibilidade` | Admin escolhe o formulário e define `mostrar` como verdadeiro ou falso no Discord. |
 | `/formiga-resumo` | Envia até 30 respostas (até 24 mil caracteres) ao provedor de IA configurado; use **Ollama** para processamento local. |
 | `/formiga-exportar` | Exportação privada (limite de 10.000 respostas). |
 | `/formiga-publicar` / `/formiga-fechar` | Ativa ou pausa um formulário. |
@@ -336,6 +343,7 @@ O bot funciona por **long polling** (não precisa de webhook público). Resposta
 | :--- | :--- |
 | `/formiga ID` | Inicia o preenchimento de um formulário. |
 | `/formiga_listar` / `/formiga_ajuda` | Lista formulários / exibe ajuda. |
+| `/formiga_visibilidade` | No privado, o admin consulta IDs e estados. Use `/formiga_visibilidade ID mostrar` ou `/formiga_visibilidade ID ocultar`. |
 | `/cancelar` / `/pular` | Cancela o preenchimento / pula pergunta opcional. |
 | `/formiga_criar Título\|Pergunta` | Cria um novo rascunho. |
 | `/formiga_ia tema` | Gera rascunho com a IA configurada. |

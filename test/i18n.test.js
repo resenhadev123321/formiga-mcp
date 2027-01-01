@@ -26,6 +26,23 @@ test('Seven languages, persistence, public form and unchanged user data',async t
  await v.reload();await v.waitForSelector('.bubble');assert.equal(await v.locator('html').getAttribute('lang'),'fr')
  await p.locator('[data-action=results]').first().click();await p.getByText('Copiado.',{exact:true}).waitFor()
  await p.locator('[data-id=settings]').click()
+ for(const key of ['DISCORD_TOKEN','TELEGRAM_TOKEN']){
+  const token=p.locator('#cfg-'+key),toggle=p.locator('[data-action=toggle-token][data-id='+key+']')
+  assert.equal(await token.getAttribute('type'),'password')
+  assert.equal(await toggle.getAttribute('aria-label'),'Show token')
+  await token.fill('mock-token-for-ui-test')
+  await toggle.click()
+  assert.equal(await token.getAttribute('type'),'text')
+  assert.equal(await token.inputValue(),'mock-token-for-ui-test')
+  assert.equal(await toggle.getAttribute('aria-label'),'Hide token')
+  await toggle.click()
+  assert.equal(await token.getAttribute('type'),'password')
+  await toggle.click()
+  await p.evaluate(()=>window.dispatchEvent(new Event('blur')))
+  assert.equal(await token.getAttribute('type'),'password')
+  assert.equal(await token.inputValue(),'mock-token-for-ui-test')
+  await token.fill('')
+ }
  const db=p.locator('#cfg-DATABASE_URL'),eye=p.locator('[data-action=toggle-db]')
  const connection='postgresql://example:mock-password@db.example/test'
  assert.equal(await db.getAttribute('type'),'password')

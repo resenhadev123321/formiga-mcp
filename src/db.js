@@ -37,8 +37,9 @@ function validOrigin(raw){
  if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('URL base inválida.')
  return u.origin
 }
+export const visibleTo=(form,platform)=>Boolean(form?.active&&!form.hiddenFrom?.includes(platform))
 export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABASE_URL){
- let query,close=async()=>{},file
+ let query,sqlite,pool,close=async()=>{},file
  if(kind==='json'){
   file=path.join(home,'dados.json')
   try{fs.writeFileSync(file,'{"forms":[],"responses":[],"urls":[]}',{flag:'wx',mode:0o600})}catch(e){if(e.code!=='EEXIST')throw e}
@@ -48,7 +49,7 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
    const dbPath=path.join(home,'formiga.sqlite')
    const fd=fs.openSync(dbPath,'a',0o600);fs.closeSync(fd)
    if(process.platform!=='win32')fs.chmodSync(dbPath,0o600)
-   const db=new DatabaseSync(dbPath)
+   const db=sqlite=new DatabaseSync(dbPath)
    db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;')
    query=async(sql,args=[])=>db.prepare(sql.replace(/\$\d+/g,'?')).all(...args)
    close=()=>db.close()
@@ -59,7 +60,7 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
    for(const k of [...url.searchParams.keys()])if(/^ssl/i.test(k))url.searchParams.delete(k)
    const local=['localhost','127.0.0.1','[::1]'].includes(url.hostname)
    const ssl=local&&cfg.PG_TLS==='off'?false:{rejectUnauthorized:true,...(cfg.PG_CA_FILE?{ca:fs.readFileSync(cfg.PG_CA_FILE,'utf8')}:{})}
-   const pool=new pg.Pool({connectionString:url.href,ssl,connectionTimeoutMillis:8000,statement_timeout:30000,max:5})
+   pool=new pg.Pool({connectionString:url.href,ssl,connectionTimeoutMillis:8000,statement_timeout:30000,max:5})
    pool.on('error',()=>console.error('Conexão com Postgres interrompida.'))
    query=async(sql,args)=>(await pool.query(sql,args)).rows
    close=()=>pool.end()
@@ -91,12 +92,68 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   const [r]=await query('SELECT body FROM formiga_forms WHERE id=$1',[id])
   return r&&JSON.parse(r.body)
  }
+ async function updateForm(id,change){
+  const update=old=>{
+   if(!old)fail('Formulário inexistente.',404)
+   return change(old)
+  }
+  if(file)return data(d=>{
+   const next=update(d.forms.find(f=>f.id===id))
+   d.forms=[next,...d.forms.filter(f=>f.id!==id)]
+   return next
+  },true)
+  const [record]=await query('SELECT body FROM formiga_forms WHERE id=$1',[id])
+  const next=update(record&&JSON.parse(record.body))
+  const rows=await query('UPDATE formiga_forms SET stamp=$1,body=$2 WHERE id=$3 AND body=$4 RETURNING id',[next.updated,JSON.stringify(next),id,record.body])
+  if(!rows.length)fail('Formulário alterado. Tente novamente.',409)
+  return next
+ }
  async function save(input,id){
   const form={...validateForm(input),id:id||randomUUID(),updated:new Date().toISOString(),revision:randomUUID()}
-  if(id&&!(await get(id)))fail('Formulário inexistente.',404)
-  if(file)await data(d=>{d.forms=[form,...d.forms.filter(f=>f.id!==form.id)]},true)
-  else await query('INSERT INTO formiga_forms VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,body=excluded.body',[form.id,form.updated,JSON.stringify(form)])
+  if(id)return updateForm(id,old=>({...form,hiddenFrom:old.hiddenFrom||[]}))
+  if(file)await data(d=>d.forms.unshift(form),true)
+  else await query('INSERT INTO formiga_forms VALUES($1,$2,$3)',[form.id,form.updated,JSON.stringify(form)])
   return form
+ }
+ async function setVisibility(id,platform,show){
+  if(!['discord','telegram'].includes(platform)||typeof show!=='boolean')fail('Visibilidade inválida.')
+  return updateForm(id,old=>{
+   const hidden=new Set(old.hiddenFrom)
+   if(show)hidden.delete(platform)
+   else hidden.add(platform)
+   return {...old,hiddenFrom:[...hidden]}
+  })
+ }
+ async function deleteForms(ids){
+  if(!Array.isArray(ids)||!ids.length||ids.length>500||ids.some(id=>!z.uuid().safeParse(id).success))fail('Selecione de 1 a 500 formulários.')
+  const keys=[...new Set(ids)],selected=new Set(keys)
+  const check=count=>{if(count!==keys.length)fail('A lista mudou. Atualize os formulários.',409)}
+  if(file)return data(d=>{
+   check(d.forms.filter(f=>selected.has(f.id)).length)
+   d.forms=d.forms.filter(f=>!selected.has(f.id))
+   d.responses=d.responses.filter(r=>!selected.has(r.formId))
+   d.urls=(d.urls||[]).filter(u=>!selected.has(u.formId))
+   return {count:keys.length}
+  },true)
+  const params=keys.map((_,i)=>sqlite?'?':'$'+(i+1)).join(',')
+  const statements=['DELETE FROM formiga_responses WHERE form_id','DELETE FROM formiga_urls WHERE form_id','DELETE FROM formiga_forms WHERE id'].map(sql=>sql+' IN ('+params+')')
+  if(sqlite){
+   sqlite.exec('BEGIN IMMEDIATE')
+   try{
+    for(const sql of statements.slice(0,2))sqlite.prepare(sql).run(...keys)
+    check(sqlite.prepare(statements[2]).run(...keys).changes)
+    sqlite.exec('COMMIT')
+   }catch(e){sqlite.exec('ROLLBACK');throw e}
+  }else{
+   const client=await pool.connect()
+   try{
+    await client.query('BEGIN')
+    check((await client.query('SELECT id FROM formiga_forms WHERE id IN ('+params+') ORDER BY id FOR UPDATE',keys)).rowCount)
+    for(const sql of statements)await client.query(sql,keys)
+    await client.query('COMMIT')
+   }catch(e){await client.query('ROLLBACK');throw e}finally{client.release()}
+  }
+  return {count:keys.length}
  }
  async function urls(formId=''){
   if(file)return data(d=>(d.urls||[]).filter(u=>!formId||u.formId===formId))
@@ -131,12 +188,16 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   const row={slug,formId:form.id,url:cleanBase+'/f/'+slug,created:new Date().toISOString()}
   if(file){
    await data(d=>{
+    if(!d.forms.some(f=>f.id===formId))fail('Formulário inexistente.',404)
     d.urls=d.urls||[]
     if(d.urls.some(u=>u.slug===slug))fail('Essa URL já está em uso. Escolha outra.',409)
     d.urls.unshift(row)
    },true)
   }else{
-   try{await query('INSERT INTO formiga_urls(slug,form_id,url,created) VALUES($1,$2,$3,$4)',[row.slug,row.formId,row.url,row.created])}
+   try{
+    const inserted=await query('INSERT INTO formiga_urls(slug,form_id,url,created) SELECT $1,$2,$3,$4 WHERE EXISTS(SELECT 1 FROM formiga_forms WHERE id=$5'+(pool?' FOR KEY SHARE':'')+') RETURNING slug',[row.slug,row.formId,row.url,row.created,row.formId])
+    if(!inserted.length)fail('Formulário inexistente.',404)
+   }
    catch(e){if(/unique|constraint/i.test(String(e.message||e.code)))fail('Essa URL já está em uso. Escolha outra.',409);throw e}
   }
   return row
@@ -193,7 +254,7 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   if(!input||typeof input!=='object'||Array.isArray(input))fail('Respostas inválidas.')
   const {answers,revision}=input
   const rowFor=f=>{
-   if(!f?.active)fail('Este formulário está fechado.',404)
+   if(!visibleTo(f,source))fail('Este formulário está fechado.',404)
    if(f.revision!==revision)fail('O formulário mudou. Recarregue para responder.',409)
    if(!Array.isArray(answers)||answers.length!==f.questions.length)fail('Respostas incompletas.')
    return {id:randomUUID(),formId:f.id,title:f.title,source,created:new Date().toISOString(),answers:f.questions.map((q,i)=>({question:q.label,value:validateAnswer(q,answers[i])}))}
@@ -208,7 +269,7 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   if(!record)[record]=await query('SELECT f.body FROM formiga_forms f JOIN formiga_urls u ON u.form_id=f.id WHERE u.slug=$1',[id])
   const row=rowFor(record&&JSON.parse(record.body))
   // The revision and active state cannot change between validation and insertion.
-  const inserted=await query('INSERT INTO formiga_responses SELECT $1,$2,$3,$4 WHERE EXISTS(SELECT 1 FROM formiga_forms WHERE id=$5 AND body=$6) RETURNING id',[row.id,row.formId,row.created,JSON.stringify(row),row.formId,record.body])
+  const inserted=await query('INSERT INTO formiga_responses SELECT $1,$2,$3,$4 WHERE EXISTS(SELECT 1 FROM formiga_forms WHERE id=$5 AND body=$6'+(pool?' FOR KEY SHARE':'')+') RETURNING id',[row.id,row.formId,row.created,JSON.stringify(row),row.formId,record.body])
   if(!inserted.length)fail('O formulário mudou. Recarregue para responder.',409)
   return row
  }
@@ -226,7 +287,7 @@ export async function openStore(kind=cfg.STORE||'sqlite',databaseUrl=cfg.DATABAS
   active++
   try{return await fn(...args)}finally{if(!--active&&idle)idle()}
  }
- const methods={forms,get,resolveForm,save,submit,responses,urls,createUrl,deleteUrl,syncTunnelUrls,ping:async()=>{if(query)await query('SELECT 1')}}
+ const methods={forms,get,deleteForms,setVisibility,resolveForm,save,submit,responses,urls,createUrl,deleteUrl,syncTunnelUrls,ping:async()=>{if(query)await query('SELECT 1')}}
  const shutdown=()=>{
   if(!closed){
    closing=true

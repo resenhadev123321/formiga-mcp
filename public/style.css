@@ -41,3 +41,12 @@ main{margin-left:236px}header{padding:22px clamp(22px,5vw,70px);border-bottom:1p
 #cfg-status:empty{display:none}
 
 .hosting-settings{padding:18px;background:var(--paper);gap:14px}.hosting-settings h3{display:flex;align-items:center;gap:8px}.hosting-settings code{background:var(--white)}#cloud-help{gap:10px;border-top:1px solid var(--line);padding-top:14px}
+
+.selection-bar{margin-bottom:16px;gap:12px;flex-wrap:wrap}
+.selection-bar label,.pick-form{cursor:pointer}
+.card:has(.pick-form:checked){border-color:var(--blue);box-shadow:0 0 0 1px var(--blue)}
+#delete-dialog{width:min(480px,92vw);max-height:90vh;color:var(--ink);background:var(--white);margin:auto}
+#delete-dialog:not([open]){display:none}
+#delete-dialog::backdrop{background:#10141988}
+#delete-dialog ul{max-height:28vh;overflow:auto;margin:0;padding-left:22px}
+#delete-dialog .actions{flex-wrap:wrap}

@@ -229,6 +229,16 @@ export async function start(options={}){
   out._saved={DATABASE_URL:maskDbUrl(get('DATABASE_URL')),DISCORD_TOKEN:Boolean(get('DISCORD_TOKEN')),TELEGRAM_TOKEN:Boolean(get('TELEGRAM_TOKEN'))}
   res.json(out)
  })
+ admin.post('/api/discord/sync',limit(5),async(req,res)=>{
+  if(cloudMode())fail('Sincronize os comandos no servidor em nuvem.',409)
+  if(!bot.sync)fail('Configure e salve o token e ID do servidor primeiro.',409)
+  try{res.json({count:await bot.sync()})}catch(e){fail(e.message,502)}
+ })
+ admin.post('/api/telegram/sync',limit(5),async(req,res)=>{
+  if(cloudMode())fail('Sincronize os comandos no servidor em nuvem.',409)
+  if(!tg.sync)fail('Configure e salve um token válido do Telegram primeiro.',409)
+  try{res.json({count:await tg.sync()})}catch{fail('Não foi possível sincronizar os comandos do Telegram. Confira o token e a conexão.',502)}
+ })
  admin.post('/api/config/reveal-database',limit(15),(req,res)=>{
   res.json({DATABASE_URL:readEnvConfig().get('DATABASE_URL')})
  })
@@ -336,6 +346,7 @@ export async function start(options={}){
   a.post('/api/tunnel/start',limit(6),async(req,res)=>{if(cloudMode()||cfg.HOSTING_MODE==='local'||cfg.PUBLIC_URL)fail('Altere o modo de hospedagem antes de iniciar o túnel.',409);tunnelWanted=true;const p=await tunnelPort();res.json(tunnelWanted?await tun.start(p):tun.status())})
   a.post('/api/tunnel/stop',limit(10),async(req,res)=>{const previous=activePublicUrl();tunnelWanted=false;const status=tun.stop();if(previous!==activePublicUrl())try{await syncActiveUrls(false,previous)}catch{};res.json(status)})
   a.get('/api/overview',async(req,res)=>{const current=db;const [forms,urls]=await Promise.all([current.forms(),current.urls()]);if(db!==current)fail('Banco em atualização. Tente novamente.',409);res.json({forms,urls,store:current.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl:activePublicUrl(),hosting:hostingStatus(),tunnel:tunnelStatus(),ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})})})
+  a.post('/api/forms/delete',limit(20),async(req,res)=>res.json(await db.deleteForms(req.body?.ids)))
   a.post('/api/forms',async(req,res)=>{void ensureTunnelIfAuto();res.json(await db.save(req.body))})
   a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
   a.get('/api/urls',async(req,res)=>res.json(await db.urls(String(req.query.formId||''))))

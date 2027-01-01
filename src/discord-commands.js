@@ -4,7 +4,7 @@ import {home,cfg,publicUrl} from './config.js'
 import {draftAI,summarizeAI,aiSettings} from './ai.js'
 import {PermissionFlagsBits,AttachmentBuilder} from 'discord.js'
 import {csvCell} from './csv.js'
-import {validateAnswer} from './db.js'
+import {validateAnswer,visibleTo} from './db.js'
 const opt=(name,description,type=3,required=true,extra={})=>({name,description,type,required,...extra})
 const form=()=>opt('id','Formulário',3,true,{autocomplete:true})
 const cmd=(name,description,options=[])=>({name,description,options})
@@ -12,6 +12,7 @@ export const commands=[
  cmd('formiga','Responder um formulário ativo',[form()]),cmd('formiga-dados','Consultar respostas (admin)',[form()]),
  cmd('formiga-criar','Criar formulário (admin)',[opt('titulo','Título'),opt('pergunta','Primeira pergunta')]),
  cmd('formiga-ia','Gerar formulário com IA (admin)',[opt('tema','Descrição')]),
+ cmd('formiga-visibilidade','Mostrar ou ocultar um formulário no Discord (admin)',[form(),opt('mostrar','Exibir para membros no /formiga?',5)]),
  cmd('formiga-listar','Listar formulários ativos'),
  cmd('formiga-resumo','Resumir respostas com IA (admin)',[form()]),
  cmd('formiga-exportar','Exportar respostas (admin)',[form(),opt('formato','Formato',3,true,{choices:[{name:'JSON',value:'json'},{name:'CSV',value:'csv'}]})]),
@@ -57,12 +58,17 @@ export async function extraCommand(i,db,state,reply){
  if(id&&!f)return reply('Formulário inexistente.')
  switch(n){
  case 'formiga-ajuda':return reply(commands.filter(c=>publicCommands.has(c.name)||(config.DISCORD_ADMINS||'').split(',').map(x=>x.trim()).includes(i.user.id)).map(c=>'/'+c.name+' — '+c.description).join('\n'))
- case 'formiga-listar':return reply((await db.forms()).filter(f=>f.active).map(f=>f.title+' — '+f.id).join('\n')||'Nenhum formulário ativo.')
+ case 'formiga-visibilidade':{
+  const show=o.getBoolean('mostrar')
+  const updated=await db.setVisibility(id,'discord',show)
+  return reply(updated.title+' — '+(!show?'Oculto no Discord.':updated.active?'Visível no Discord.':'Será visível no Discord quando ativado.'))
+ }
+ case 'formiga-listar':return reply((await db.forms()).filter(f=>visibleTo(f,'discord')).map(f=>f.title+' — '+f.id).join('\n')||'Nenhum formulário ativo.')
  case 'formiga-criar':{const x=await db.save({title:o.getString('titulo'),active:false,questions:[{label:o.getString('pergunta'),type:'text'}]});return reply('Rascunho criado: '+x.id)}
  case 'formiga-ia':await i.deferReply({flags:64});{const x=await db.save(await draftAI(o.getString('tema')));return i.editReply('Rascunho criado: '+x.id)}
  case 'formiga-resumo':await i.deferReply({flags:64});return i.editReply({content:(await summarizeAI(await db.responses(id,30))).slice(0,1900),allowedMentions:{parse:[]}})
  case 'formiga-exportar':{const rows=[];for(let offset=0;offset<10000;offset+=100){const batch=await db.responses(id,100,offset);rows.push(...batch);if(batch.length<100)break}const format=o.getString('formato');const data=format==='csv'?['id,data,origem,pergunta,resposta',...rows.flatMap(r=>r.answers.map(a=>[r.id,r.created,r.source,a.question,a.value].map(csvCell).join(',')))].join('\n'):JSON.stringify(rows,null,2);return i.reply({flags:64,content:'Exportação (até 10.000 respostas).',files:[new AttachmentBuilder(Buffer.from(data),{name:'formiga.'+format})]})}
- case 'formiga-publicar':{const channel=o.getChannel('canal');if(!channel?.isTextBased()||channel.guildId!==i.guildId)throw Error('Canal inválido.');if(!f.active){const next=await db.save({...f,active:true},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await channel.send({content:f.title+'\nResponda com /formiga e selecione o formulário.\n'+(state.getPublicUrl?.()||publicUrl)+'/f/'+id,allowedMentions:{parse:[]}});return reply('Publicado.')}
+ case 'formiga-publicar':{if(f.hiddenFrom?.includes('discord'))return reply('Use /formiga-visibilidade para mostrar o formulário antes de publicar.');const channel=o.getChannel('canal');if(!channel?.isTextBased()||channel.guildId!==i.guildId)throw Error('Canal inválido.');if(!f.active){const next=await db.save({...f,active:true},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r))}await channel.send({content:f.title+'\nResponda com /formiga e selecione o formulário.\n'+(state.getPublicUrl?.()||publicUrl)+'/f/'+id,allowedMentions:{parse:[]}});return reply('Publicado.')}
  case 'formiga-fechar':{const next=await db.save({...f,active:false},id);writeRules(rules().map(r=>r.formId===id&&r.revision===f.revision?{...r,revision:next.revision}:r));return reply('Formulário fechado.')}
  case 'formiga-status':return reply('Discord: '+state.status+' | Banco: '+db.kind+' | IA: '+(aiSettings().active||'desativada'))
  case 'formiga-config':return reply('Servidor: '+config.DISCORD_GUILD_ID+'\nCanal: '+(config.DISCORD_CHANNEL_ID||'não configurado')+'\nAdministradores: '+(config.DISCORD_ADMINS||'nenhum')+'\nAltere credenciais no painel local.')
