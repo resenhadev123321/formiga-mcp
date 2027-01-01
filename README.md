@@ -7,8 +7,8 @@
 ### **Formulários conversacionais privados que viram dados estruturados para agentes de IA**
 
 <p>
-  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.2.0">
-    <img src="https://img.shields.io/badge/versão-0.2.0-f59e0b?style=for-the-badge" alt="Versão 0.2.0" />
+  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.3.0">
+    <img src="https://img.shields.io/badge/versão-0.3.0-f59e0b?style=for-the-badge" alt="Versão 0.3.0" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licença-MIT-10b981?style=for-the-badge" alt="Licença MIT" />
@@ -49,26 +49,26 @@ Você controla onde os dados ficam (**SQLite**, **JSON** ou **PostgreSQL**), pod
 
 ## 📦 Downloads
 
-Baixe os binários prontos diretamente da [Release v0.2.0](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.2.0):
+Baixe os binários prontos diretamente da [Release v0.3.0](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.3.0):
 
 | Plataforma | Arquivo | Tamanho | Requisitos | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| 🪟 **Windows** | `Formiga-MCP-0.2.0-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.2.0/Formiga-MCP-0.2.0-x64.exe) |
-| 🐧 **Linux** | `Formiga-MCP-0.2.0-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.2.0/Formiga-MCP-0.2.0-x86_64.AppImage) |
-| 🤖 **Android** | `Formiga-MCP-0.2.0.apk` | ~782 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.2.0/Formiga-MCP-0.2.0.apk) |
+| 🪟 **Windows** | `Formiga-MCP-0.3.0-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.3.0/Formiga-MCP-0.3.0-x64.exe) |
+| 🐧 **Linux** | `Formiga-MCP-0.3.0-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.3.0/Formiga-MCP-0.3.0-x86_64.AppImage) |
+| 🤖 **Android** | `Formiga-MCP-0.3.0.apk` | ~782 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.3.0/Formiga-MCP-0.3.0.apk) |
 
 > [!TIP]
 > **Verificação de integridade (SHA-256)**
 >
-> O arquivo [`SHA256SUMS-0.2.0.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.2.0/SHA256SUMS-0.2.0.txt) está anexado à release:
+> O arquivo [`SHA256SUMS-0.3.0.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.3.0/SHA256SUMS-0.3.0.txt) está anexado à release:
 >
 > ```text
-> ff5bde50947f668904b80cf4e72ddeae1a3e22a05adf8b55ae60814ddece2980  Formiga-MCP-0.2.0-x64.exe
-> d091be2e285860b773b99dad64f4f20ae3b6ca6c5084bfda3f39cab87f0949f2  Formiga-MCP-0.2.0-x86_64.AppImage
-> 6893ffd5ef33c8ae3a018fa9b2791cd4c635b1d8b4073bb1f321d38ab88a5d1b  Formiga-MCP-0.2.0.apk
+> 3cdc6c1f3892a957e13c7b6dee382825ce1a1c99edf800002ee3804efd8e731c  Formiga-MCP-0.3.0-x64.exe
+> 348e9ef7ba6a60d5d8193510ab34f9a015d5d0b877c4096cf59498162ca01fda  Formiga-MCP-0.3.0-x86_64.AppImage
+> 4564f13c9324a99f04002c47ce381065414f4004551e7862b066fa1705699288  Formiga-MCP-0.3.0.apk
 > ```
 >
-> No Linux: `sha256sum -c SHA256SUMS-0.2.0.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.2.0-x64.exe -Algorithm SHA256`
+> No Linux: `sha256sum -c SHA256SUMS-0.3.0.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.3.0-x64.exe -Algorithm SHA256`
 
 ---
 
@@ -76,6 +76,7 @@ Baixe os binários prontos diretamente da [Release v0.2.0](https://github.com/re
 
 | Recurso | Descrição |
 | :--- | :--- |
+| 🔗 **URLs salvas no banco** | Botão **Criar URL e salvar** no final de cada formulário, com suporte a slug personalizado e gerenciamento completo na aba **Compartilhar** (`formiga_urls` em SQLite, JSON e PostgreSQL). |
 | 📝 **Editor de formulários** | Criação a partir de modelos ou do zero, perguntas obrigatórias/opcionais, pausa de envios e preservação do texto original das perguntas em respostas antigas. |
 | 💬 **Experiência conversacional** | Resposta fluida passo a passo, compartilhamento por link direto e incorporação via `<iframe>`. |
 | 🔐 **Privacidade e controle** | Senha local com hash `scrypt`, separação entre porta administrativa (`4310`), porta pública (`4311`) e porta móvel (`4312`). |

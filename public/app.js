@@ -110,7 +110,8 @@ function editor(){
  <input class="label" aria-label="Pergunta ${i+1}" value="${h(x.label)}" maxlength="240" placeholder="Escreva uma pergunta">
  <div class="row wrap"><select aria-label="Tipo de resposta" class="type grow">${Object.entries({text:'Texto curto',long:'Texto longo',email:'E-mail',number:'Número',choice:'Escolha única'}).map(([k,v])=>`<option value="${k}" ${x.type===k?'selected':''}>${v}</option>`).join('')}</select><label class="check"><input type="checkbox" class="required" ${x.required?'checked':''}>Obrigatória</label></div>
  <label class="opts ${x.type==='choice'?'':'hidden'}">Opções, uma por linha (2 a 16)<textarea>${h(x.options.join('\n'))}</textarea></label></div>`).join('')}
- <div class="between wrap">${q.length<30?button('add','plus','Adicionar pergunta'):''}${button('save','check','Salvar formulário','primary')}</div></div>`)
+ <div class="panel stack"><div class="between"><h3>${icon('link')} URL de acesso</h3><small>Salva no banco de dados</small></div><label>Caminho personalizado opcional<input id="custom-slug" maxlength="64" placeholder="Ex. pesquisa-satisfacao (vazio gera automático)"></label></div>
+ <div class="between wrap">${q.length<30?button('add','plus','Adicionar pergunta'):''}<div class="actions wrap">${button('save','check','Salvar formulário','line')}${button('save-url','link','Criar URL e salvar','primary')}</div></div></div>`)
  document.querySelectorAll('.type').forEach(t=>t.onchange=()=>t.closest('.field').querySelector('.opts').classList.toggle('hidden',t.value!=='choice'))
 }
 function readDraft(){
@@ -135,12 +136,18 @@ async function copy(value){
  notify('Copiado.')
 }
 function share(f){
- const url=state.publicUrl+'/f/'+f.id
- const iframe=`<iframe title="Formulário" src="${url}" width="100%" height="660" style="border:0"></iframe>`
+ const savedUrls=(state.urls||[]).filter(u=>u.formId===f.id)
+ const mainUrl=savedUrls[0]?.url||(state.publicUrl+'/f/'+f.id)
+ const directUrl=state.publicUrl+'/f/'+f.id
+ const iframe=`<iframe title="Formulário" src="${mainUrl}" width="100%" height="660" style="border:0"></iframe>`
  shell(`<div class="actions">${button('back','arrow-left','Voltar','')}${button('results','inbox','Ver respostas','line',f.id)}</div>${title('Compartilhar',f.title)}
  ${!f.active?'<p class="danger">Ative o formulário antes de compartilhar.</p>':''}
- ${/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(url)?'<div class="panel">Este endereço funciona só no PC. Configure PUBLIC_PORT e PUBLIC_URL no .env para publicar o formulário.</div>':''}
- <div class="stack panel"><h3>Link direto</h3><code id="url">${h(url)}</code><div>${button('copy','copy','Copiar link','dark','url')} <a class="open-form" href="${h(url)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a></div></div>
+ ${/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mainUrl)?'<div class="panel">Este endereço funciona só no PC. Configure PUBLIC_PORT e PUBLIC_URL no .env para publicar o formulário.</div>':''}
+ <div class="stack panel"><div class="between wrap"><h3>${icon('link')} URLs salvas no banco de dados</h3><span class="badge ${savedUrls.length?'':'off'}">${savedUrls.length} criada${savedUrls.length===1?'':'s'}</span></div>
+ <label>Criar nova URL (opcional: caminho personalizado)<input id="share-slug" maxlength="64" placeholder="Ex. contato-vendas (vazio gera automático)"></label>
+ <div>${button('create-url','link','Criar URL no banco','primary',f.id)}</div>
+ ${savedUrls.length?savedUrls.map((u,i)=>`<div class="stack" style="border-top:1px solid var(--line,rgba(128,128,128,.2));padding-top:12px"><code id="db-url-${i}">${h(u.url)}</code><div class="between wrap"><small>${new Date(u.created).toLocaleString('pt-BR')} · /f/${h(u.slug)}</small><div class="actions">${button('copy','copy','Copiar','dark','db-url-'+i)} <a class="open-form" href="${h(u.url)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a> ${button('delete-url','trash-2','Remover','line',u.slug)}</div></div></div>`).join(''):'<small>Nenhuma URL salva ainda. Clique em <b>Criar URL no banco</b> para gerar um endereço persistido.</small>'}</div>
+ <div class="stack panel"><h3>Link direto (ID)</h3><code id="url">${h(directUrl)}</code><div>${button('copy','copy','Copiar link','dark','url')} <a class="open-form" href="${h(directUrl)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a></div></div>
  <div class="stack panel"><h3>Incorporar no site</h3><code id="embed">${h(iframe)}</code><div>${button('copy','code','Copiar HTML','dark','embed')}</div></div>`)
 }
 function connections(){
@@ -257,6 +264,26 @@ async function action(a,id){
   editor();window.scrollTo(0,a==='add'?document.body.scrollHeight:y);return
  }
  case 'save':{readDraft();const saved=await api('/api/forms'+(draft.id?'/'+draft.id:''),draft,draft.id?'PUT':'POST');notify('Formulário salvo.');await go('forms');return share(saved)}
+ case 'save-url':{
+  readDraft()
+  const slug=($('#custom-slug')?.value||'').trim()
+  const saved=await api('/api/forms'+(draft.id?'/'+draft.id:''),draft,draft.id?'PUT':'POST')
+  await api('/api/urls',{formId:saved.id,slug})
+  notify('Formulário salvo e URL criada no banco.')
+  await go('forms');return share(saved)
+ }
+ case 'create-url':{
+  const slug=($('#share-slug')?.value||'').trim()
+  await api('/api/urls',{formId:id,slug})
+  notify('URL criada no banco de dados.')
+  await go('forms');return share(state.forms.find(x=>x.id===id)||f)
+ }
+ case 'delete-url':{
+  const owner=(state.urls||[]).find(u=>u.slug===id)?.formId
+  await api('/api/urls/delete',{slug:id})
+  notify('URL removida.')
+  await go('forms');const target=state.forms.find(x=>x.id===owner);return target?share(target):forms()
+ }
  case 'results':selected=id;offset=0;return go('responses')
  case 'next':case 'prev':offset+=a==='next'?20:-20;return go('responses')
  case 'export':{

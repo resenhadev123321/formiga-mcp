@@ -91,7 +91,7 @@ export async function start(){
   a.get('/f/:id',(req,res)=>res.sendFile('index.html',{root:assets}))
   a.use('/assets',express.static(assets,{index:false}))
   a.get('/form/:id',limit(180),async(req,res)=>{
-   const f=await db.get(req.params.id)
+   const f=await db.resolveForm(req.params.id)
    if(!f?.active)fail('Formulário fechado ou indisponível.',404)
    res.json(f)
   })
@@ -131,9 +131,12 @@ export async function start(){
   a.post('/api/ai',limit(15),(req,res)=>res.json(saveAI(req.body)))
   a.post('/api/ai/test',limit(5),async(req,res)=>res.json(await testAI(req.body)))
   a.post('/api/ai/draft',limit(5),async(req,res)=>res.json(await draftAI(req.body?.prompt)))
-  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl,ai:aiSettings().active,...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
+  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),urls:await db.urls(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl,ai:aiSettings().active,...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
   a.post('/api/forms',async(req,res)=>res.json(await db.save(req.body)))
   a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
+  a.get('/api/urls',async(req,res)=>res.json(await db.urls(String(req.query.formId||''))))
+  a.post('/api/urls',limit(60),async(req,res)=>res.status(201).json(await db.createUrl(String(req.body?.formId||''),publicUrl,String(req.body?.slug||''))))
+  a.post('/api/urls/delete',limit(60),async(req,res)=>res.json(await db.deleteUrl(String(req.body?.slug||''))))
   a.get('/api/responses',async(req,res)=>res.json(await db.responses(String(req.query.id||''),req.query.limit,req.query.offset)))
  }
  phone.post('/api/submit/:id',limit(60),async(req,res)=>{

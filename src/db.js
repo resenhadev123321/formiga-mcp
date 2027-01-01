@@ -1,5 +1,5 @@
 import {home,cfg} from './config.js'
-import {randomUUID} from 'node:crypto'
+import {randomUUID,randomBytes} from 'node:crypto'
 import path from 'node:path'
 import fs from 'node:fs'
 import lockfile from 'proper-lockfile'
@@ -24,11 +24,18 @@ export function validateAnswer(q,value){
  if(q.type==='choice'&&!q.options.includes(v))fail('Selecione uma das opções.')
  return v
 }
+function normalizeSlug(raw){
+ return String(raw??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'').slice(0,48)
+}
+function makeSlug(title){
+ const base=normalizeSlug(title)||'form'
+ return base+'-'+randomBytes(3).toString('hex')
+}
 export async function openStore(kind=cfg.STORE||'sqlite'){
  let query,close=async()=>{},file
  if(kind==='json'){
   file=path.join(home,'dados.json')
-  try{fs.writeFileSync(file,'{"forms":[],"responses":[]}',{flag:'wx',mode:0o600})}catch(e){if(e.code!=='EEXIST')throw e}
+  try{fs.writeFileSync(file,'{"forms":[],"responses":[],"urls":[]}',{flag:'wx',mode:0o600})}catch(e){if(e.code!=='EEXIST')throw e}
  }else{
   if(kind==='sqlite'){
    const {DatabaseSync}=await import('node:sqlite')
@@ -54,6 +61,8 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
   await query('CREATE TABLE IF NOT EXISTS formiga_forms(id TEXT PRIMARY KEY, stamp TEXT NOT NULL, body TEXT NOT NULL)')
   await query('CREATE TABLE IF NOT EXISTS formiga_responses(id TEXT PRIMARY KEY, form_id TEXT NOT NULL, stamp TEXT NOT NULL, body TEXT NOT NULL)')
   await query('CREATE INDEX IF NOT EXISTS formiga_by_form ON formiga_responses(form_id,stamp)')
+  await query('CREATE TABLE IF NOT EXISTS formiga_urls(slug TEXT PRIMARY KEY, form_id TEXT NOT NULL, url TEXT NOT NULL, created TEXT NOT NULL)')
+  await query('CREATE INDEX IF NOT EXISTS formiga_urls_by_form ON formiga_urls(form_id,created)')
  }
  async function data(fn,write=false){
   const release=await lockfile.lock(file,{retries:{retries:20,minTimeout:20,maxTimeout:150}})
@@ -82,16 +91,77 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
   else await query('INSERT INTO formiga_forms VALUES($1,$2,$3) ON CONFLICT(id) DO UPDATE SET stamp=excluded.stamp,body=excluded.body',[form.id,form.updated,JSON.stringify(form)])
   return form
  }
+ async function urls(formId=''){
+  if(file)return data(d=>(d.urls||[]).filter(u=>!formId||u.formId===formId))
+  return (await query('SELECT slug,form_id,url,created FROM formiga_urls '+(formId?'WHERE form_id=$1 ':'')+'ORDER BY created DESC,slug ASC',formId?[formId]:[])).map(r=>({slug:r.slug,formId:r.form_id,url:r.url,created:r.created}))
+ }
+ async function resolveForm(idOrSlug){
+  const direct=await get(idOrSlug)
+  if(direct)return direct
+  if(file){
+   const u=await data(d=>(d.urls||[]).find(x=>x.slug===idOrSlug))
+   return u&&await get(u.formId)
+  }
+  const [r]=await query('SELECT form_id FROM formiga_urls WHERE slug=$1',[idOrSlug])
+  return r&&await get(r.form_id)
+ }
+ async function createUrl(formId,baseUrl,customSlug=''){
+  const form=await get(formId)
+  if(!form)fail('Formulário inexistente.',404)
+  const cleanBase=String(baseUrl||'').replace(/\/+$/,'')
+  if(!/^https?:\/\//.test(cleanBase))fail('URL base inválida.')
+  let slug=''
+  if(customSlug&&String(customSlug).trim()){
+   slug=normalizeSlug(customSlug)
+   if(slug.length<3||slug.length>64||!/^[a-z0-9][a-z0-9-]*[a-z0-9]$/.test(slug))fail('Use de 3 a 64 letras, números ou hífens para a URL.')
+   if(await resolveForm(slug))fail('Essa URL já está em uso. Escolha outra.',409)
+  }else{
+   for(let i=0;i<5;i++){
+    const candidate=makeSlug(form.title)
+    if(!(await resolveForm(candidate))){slug=candidate;break}
+   }
+   if(!slug)fail('Não foi possível gerar uma URL única. Tente novamente.',500)
+  }
+  const row={slug,formId:form.id,url:cleanBase+'/f/'+slug,created:new Date().toISOString()}
+  if(file){
+   await data(d=>{
+    d.urls=d.urls||[]
+    if(d.urls.some(u=>u.slug===slug))fail('Essa URL já está em uso. Escolha outra.',409)
+    d.urls.unshift(row)
+   },true)
+  }else{
+   try{await query('INSERT INTO formiga_urls(slug,form_id,url,created) VALUES($1,$2,$3,$4)',[row.slug,row.formId,row.url,row.created])}
+   catch(e){if(/unique|constraint/i.test(String(e.message||e.code)))fail('Essa URL já está em uso. Escolha outra.',409);throw e}
+  }
+  return row
+ }
+ async function deleteUrl(slug){
+  if(typeof slug!=='string'||!slug)fail('URL inválida.')
+  if(file){
+   const removed=await data(d=>{
+    d.urls=d.urls||[]
+    const before=d.urls.length
+    d.urls=d.urls.filter(u=>u.slug!==slug)
+    return d.urls.length<before
+   },true)
+   if(!removed)fail('URL não encontrada.',404)
+  }else{
+   const [found]=await query('SELECT slug FROM formiga_urls WHERE slug=$1',[slug])
+   if(!found)fail('URL não encontrada.',404)
+   await query('DELETE FROM formiga_urls WHERE slug=$1',[slug])
+  }
+  return {ok:true}
+ }
  async function submit(id,input,source='web'){
   if(!input||typeof input!=='object'||Array.isArray(input))fail('Respostas inválidas.')
   const {answers,revision}=input
-  const f=await get(id)
+  const f=await resolveForm(id)
   if(!f?.active)fail('Este formulário está fechado.',404)
   if(f.revision!==revision)fail('O formulário mudou. Recarregue para responder.',409)
   if(!Array.isArray(answers)||answers.length!==f.questions.length)fail('Respostas incompletas.')
-  const row={id:randomUUID(),formId:id,title:f.title,source,created:new Date().toISOString(),answers:f.questions.map((q,i)=>({question:q.label,value:validateAnswer(q,answers[i])}))}
+  const row={id:randomUUID(),formId:f.id,title:f.title,source,created:new Date().toISOString(),answers:f.questions.map((q,i)=>({question:q.label,value:validateAnswer(q,answers[i])}))}
   if(file)await data(d=>d.responses.unshift(row),true)
-  else await query('INSERT INTO formiga_responses VALUES($1,$2,$3,$4)',[row.id,id,row.created,JSON.stringify(row)])
+  else await query('INSERT INTO formiga_responses VALUES($1,$2,$3,$4)',[row.id,f.id,row.created,JSON.stringify(row)])
   return row
  }
  async function responses(id='',limit=50,offset=0){
@@ -100,5 +170,5 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
   if(file)return data(d=>d.responses.filter(r=>!id||r.formId===id).slice(offset,offset+limit))
   return (await query('SELECT body FROM formiga_responses '+(id?'WHERE form_id=$1 ':'')+'ORDER BY stamp DESC,id DESC LIMIT '+limit+' OFFSET '+offset,id?[id]:[])).map(r=>JSON.parse(r.body))
  }
- return {forms,get,save,submit,responses,kind,close}
+ return {forms,get,resolveForm,save,submit,responses,urls,createUrl,deleteUrl,kind,close}
 }
