@@ -3,7 +3,7 @@ const h=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt
 const icon=name=>`<i data-lucide="${name}"></i>`
 const brand=`<div class="brand"><img class="ant" src="/assets/logo.webp" alt="">Formiga <span>MCP</span></div>`
 const art=`<div class="art"><img src="/assets/logo.webp" alt=""><div class="cube">{}</div></div>`
-const button=(action,ico,label='',cls='line',id='',tip='')=>`<button type="button" class="${cls}" data-action="${action}" data-id="${h(id)}" title="${h(tip||label)}" aria-label="${h(tip||label)}">${ico?icon(ico):''}${h(label)}</button>`
+const button=(action,ico,label='',cls='line',id='',tip='')=>`<button type="button" class="${cls}" ${action==='choice'?'translate="no"':''} data-action="${action}" data-id="${h(id)}" title="${h(tip||label)}" aria-label="${h(tip||label)}">${ico?icon(ico):''}${h(label)}</button>`
 const btn=(a,i,t,id)=>button(a,i,'','icon',id,t)
 let state,page='forms',timer,selected='',offset=0,draft,conversation,pairs=[],pairIndex=0,epoch=0
 const callbacks=new Map()
@@ -12,7 +12,7 @@ try{themeChoice=localStorage.getItem(location.pathname.startsWith('/f/')?'formig
 const mediaTheme=window.matchMedia('(prefers-color-scheme: dark)')
 function applyTheme(){const choice=themeChoice==='system'?formTheme:themeChoice;document.documentElement.dataset.theme=choice==='dark'||(choice==='system'&&mediaTheme.matches)?'dark':'light'}
 mediaTheme.addEventListener('change',applyTheme);applyTheme()
-const themeButton=()=>button('theme','moon','Tema','line')
+const themeButton=()=>window.FormigaI18n.control()+button('theme','moon','Tema','line')
 
 window.onNative=(id,status,data)=>{callbacks.get(id)?.({status,data});callbacks.delete(id)}
 async function api(url,body,method=body?'POST':'GET'){
@@ -30,11 +30,11 @@ async function api(url,body,method=body?'POST':'GET'){
  return data
 }
 function notify(msg){clearTimeout(timer);$('#toast').textContent=msg;timer=setTimeout(()=>$('#toast').textContent='',3500)}
-function render(html){applyTheme();root.innerHTML=html;lucide.createIcons();window.scrollTo(0,0)}
+function render(html){applyTheme();root.innerHTML=html;window.FormigaI18n.localize(root);window.FormigaI18n.refreshMenu();lucide.createIcons();window.scrollTo(0,0)}
 function showError(e){const msg=e.message==='Failed to fetch'?'Falha de conexão. Tente novamente.':e.message;if($('#error'))$('#error').textContent=msg;else notify(msg)}
 async function init(){
  if(location.pathname.startsWith('/f/')){
-  try{talk(await api('/form/'+location.pathname.split('/')[2]),true)}catch(e){render(`<div class="center"><div class="panel stack">${brand}<h2>${h(e.message)}</h2></div></div>`)}
+  try{talk(await api('/form/'+location.pathname.split('/')[2]),true)}catch(e){render(`<div class="center"><div class="panel stack">${brand}${themeButton()}<h2>${h(e.message)}</h2></div></div>`)}
   return
  }
  if(android){pairLogin();return}
@@ -43,7 +43,7 @@ async function init(){
  auth(s.setup)
 }
 function frame(html){
- render(`<div class="center"><div class="theme-float">${themeButton()}</div><div class="auth"><section class="poster">${brand}${art}<h1>Formulários conversacionais que viram <em>dados privados</em> para agentes de IA.</h1></section><section class="login stack">${html}</section></div></div>`)
+ render(`<div class="center"><div class="theme-float">${themeButton()}</div><div class="auth"><section class="poster">${brand}${art}<h1>Formulários conversacionais que viram dados privados para agentes de IA.</h1></section><section class="login stack">${html}</section></div></div>`)
 }
 function auth(setup){
  frame(`<div class="tag blue">Painel local</div><div><h2>${setup?'Crie sua senha':'Boas-vindas de volta'}</h2><p>${setup?'Essa senha protege seus formulários e respostas neste computador.':'Entre para gerenciar seus formulários.'}</p></div>
@@ -74,7 +74,7 @@ function shell(content){
  <div class="base"><div class="row">${icon('database')}<div><strong>${h(state.store.toUpperCase())}</strong><br><small>${total} respostas salvas</small></div></div>${button('logout','log-out','Sair','')}</div></aside>
  <main><header>${brand}<div class="row crumb"><span class="mono">FORMIGA</span>${icon('chevron-right')}${pages[page][1]}</div><div class="row"><span class="dot"></span><span class="mono desktop">${android?'Pareado':'Local'}</span>${themeButton()}${btn('refresh','refresh-cw','Atualizar')}</div></header><section class="content">${content}</section></main>`)
 }
-const title=(t,d='',action='')=>`<div class="head between"><div><h1>${h(t)}</h1>${d?'<p>'+h(d)+'</p>':''}</div>${action}</div>`
+const title=(t,d='',action='',privateText=false)=>`<div class="head between"><div><h1>${h(t)}</h1>${d?'<p'+(privateText?' translate="no"':'')+'>'+h(d)+'</p>':''}</div>${action}</div>`
 async function go(p){
  const current=++epoch
  const overview=await api('/api/overview')
@@ -96,7 +96,7 @@ function forms(){
  shell(title('Formulários',list.length?list.length+' no total · '+list.filter(f=>f.active).length+' recebendo respostas':'Crie, compartilhe e acompanhe as conversas.',`<div class="actions">${state.ai?button('ai-draft','sparkles','Criar com IA'):''}${button('new','plus','Novo formulário','primary')}</div>`)+
  (list.length?`<div class="grid">${list.map(f=>`<article class="panel stack card">
  <div class="between"><span class="badge ${f.active?'':'off'}">${f.active?'Ativo':'Pausado'}</span><div class="actions">${btn('edit','pencil','Editar',f.id)}${btn('toggle',f.active?'pause':'play',f.active?'Pausar':'Ativar',f.id)}</div></div>
- <div><h2>${h(f.title)}</h2><p>${f.questions.length} perguntas</p></div>
+ <div><h2 translate="no">${h(f.title)}</h2><p>${f.questions.length} perguntas</p></div>
  <div><span class="number">${f.count}</span> respostas</div>
  <div class="foot between"><div class="actions">${button('results','inbox','Ver respostas','line',f.id)}${f.active?button('talk','message-circle','Responder','dark',f.id):''}</div>${btn('share','share-2','Compartilhar',f.id)}</div></article>`).join('')}</div>`:
  `<section class="banner"><div class="stack"><span class="tag">Primeiros passos</span><h2>Uma pergunta<br>de cada vez.</h2><p>Escreva as perguntas. A Formiga organiza cada conversa em uma resposta estruturada.</p><div>${button('new','plus','Começar do zero','dark')}</div></div>${art}</section>
@@ -125,8 +125,8 @@ async function responses(current){
  const rows=await api('/api/responses?id='+encodeURIComponent(selected)+'&limit=20&offset='+offset)
  if(epoch!==current)return
  shell(title('Respostas','As mais recentes aparecem primeiro.',!android?button('export','download','Exportar JSON','primary'):'')+
- `<select id="filter" aria-label="Filtrar por formulário"><option value="">Todos os formulários</option>${state.forms.map(f=>`<option value="${f.id}" ${f.id===selected?'selected':''}>${h(f.title)}</option>`).join('')}</select>
- ${rows.length?rows.map(r=>`<article class="panel stack"><div class="between wrap"><h3>${h(r.title)}</h3><small>${new Date(r.created).toLocaleString('pt-BR')} · ${h(r.source)}</small></div>${r.answers.map(a=>`<div class="answer"><small>${h(a.question)}</small><strong>${h(a.value||'—')}</strong></div>`).join('')}<details><summary class="mono">JSON</summary><pre>${h(JSON.stringify(r,null,2))}</pre></details></article>`).join(''):'<div class="panel stack"><h3>Nenhuma resposta por aqui.</h3><p>Os próximos envios aparecerão nesta tela.</p></div>'}
+ `<select id="filter" aria-label="Filtrar por formulário"><option value="">Todos os formulários</option>${state.forms.map(f=>`<option translate="no" value="${f.id}" ${f.id===selected?'selected':''}>${h(f.title)}</option>`).join('')}</select>
+ ${rows.length?rows.map(r=>`<article class="panel stack"><div class="between wrap"><h3 translate="no">${h(r.title)}</h3><small>${new Date(r.created).toLocaleString(window.FormigaI18n.lang()==='pt'?'pt-BR':window.FormigaI18n.lang())} · ${h(r.source)}</small></div>${r.answers.map(a=>`<div class="answer"><small translate="no">${h(a.question)}</small><strong translate="no">${h(a.value||'—')}</strong></div>`).join('')}<details><summary class="mono">JSON</summary><pre>${h(JSON.stringify(r,null,2))}</pre></details></article>`).join(''):'<div class="panel stack"><h3>Nenhuma resposta por aqui.</h3><p>Os próximos envios aparecerão nesta tela.</p></div>'}
  <div class="actions">${offset?button('prev','arrow-left','Anterior'):''}${rows.length===20?button('next','arrow-right','Próxima'):''}</div>`)
  $('#filter').onchange=e=>{selected=e.target.value;offset=0;go(page).catch(showError)}
 }
@@ -140,13 +140,13 @@ function share(f){
  const mainUrl=savedUrls[0]?.url||(state.publicUrl+'/f/'+f.id)
  const directUrl=state.publicUrl+'/f/'+f.id
  const iframe=`<iframe title="Formulário" src="${mainUrl}" width="100%" height="660" style="border:0"></iframe>`
- shell(`<div class="actions">${button('back','arrow-left','Voltar','')}${button('results','inbox','Ver respostas','line',f.id)}</div>${title('Compartilhar',f.title)}
+ shell(`<div class="actions">${button('back','arrow-left','Voltar','')}${button('results','inbox','Ver respostas','line',f.id)}</div>${title('Compartilhar',f.title,'',true)}
  ${!f.active?'<p class="danger">Ative o formulário antes de compartilhar.</p>':''}
  ${/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mainUrl)?'<div class="panel">Este endereço funciona só no PC. Configure PUBLIC_PORT e PUBLIC_URL no .env para publicar o formulário.</div>':''}
  <div class="stack panel"><div class="between wrap"><h3>${icon('link')} URLs salvas no banco de dados</h3><span class="badge ${savedUrls.length?'':'off'}">${savedUrls.length} criada${savedUrls.length===1?'':'s'}</span></div>
  <label>Criar nova URL (opcional: caminho personalizado)<input id="share-slug" maxlength="64" placeholder="Ex. contato-vendas (vazio gera automático)"></label>
  <div>${button('create-url','link','Criar URL no banco','primary',f.id)}</div>
- ${savedUrls.length?savedUrls.map((u,i)=>`<div class="stack" style="border-top:1px solid var(--line,rgba(128,128,128,.2));padding-top:12px"><code id="db-url-${i}">${h(u.url)}</code><div class="between wrap"><small>${new Date(u.created).toLocaleString('pt-BR')} · /f/${h(u.slug)}</small><div class="actions">${button('copy','copy','Copiar','dark','db-url-'+i)} <a class="open-form" href="${h(u.url)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a> ${button('delete-url','trash-2','Remover','line',u.slug)}</div></div></div>`).join(''):'<small>Nenhuma URL salva ainda. Clique em <b>Criar URL no banco</b> para gerar um endereço persistido.</small>'}</div>
+ ${savedUrls.length?savedUrls.map((u,i)=>`<div class="stack" style="border-top:1px solid var(--line,rgba(128,128,128,.2));padding-top:12px"><code id="db-url-${i}">${h(u.url)}</code><div class="between wrap"><small>${new Date(u.created).toLocaleString(window.FormigaI18n.lang()==='pt'?'pt-BR':window.FormigaI18n.lang())} · /f/${h(u.slug)}</small><div class="actions">${button('copy','copy','Copiar','dark','db-url-'+i)} <a class="open-form" href="${h(u.url)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a> ${button('delete-url','trash-2','Remover','line',u.slug)}</div></div></div>`).join(''):'<small>Nenhuma URL salva ainda. Clique em Criar URL no banco para gerar um endereço persistido.</small>'}</div>
  <div class="stack panel"><h3>Link direto (ID)</h3><code id="url">${h(directUrl)}</code><div>${button('copy','copy','Copiar link','dark','url')} <a class="open-form" href="${h(directUrl)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a></div></div>
  <div class="stack panel"><h3>Incorporar no site</h3><code id="embed">${h(iframe)}</code><div>${button('copy','code','Copiar HTML','dark','embed')}</div></div>`)
 }
@@ -198,9 +198,9 @@ function talk(f,external=false){
 function draw(){
  const {f,external,values,step}=conversation,q=f.questions[step],v=values[step]||'',last=step===f.questions.length-1
  render(`<div class="center"><section class="talk stack"><div class="between">${brand}<div class="actions">${themeButton()}${external?'':button('back','x','Fechar','')}</div></div><div class="panel stack">
- <div class="stack"><div class="between"><small class="mono">PERGUNTA ${step+1} / ${f.questions.length}</small><small>${q.required?'Obrigatória':'Opcional'}</small></div><div class="progress"><div style="width:${(step+1)/f.questions.length*100}%"></div></div><h1>${h(f.title)}</h1>${!step&&f.description?'<p>'+h(f.description)+'</p>':''}</div>
- ${step&&values[step-1]?`<div class="reply">${h(values[step-1].slice(0,150))}</div>`:''}
- <div class="bubble">${h(q.label)}</div><form class="stack">
+ <div class="stack"><div class="between"><small class="mono">PERGUNTA ${step+1} / ${f.questions.length}</small><small>${q.required?'Obrigatória':'Opcional'}</small></div><div class="progress"><div style="width:${(step+1)/f.questions.length*100}%"></div></div><h1 translate="no">${h(f.title)}</h1>${!step&&f.description?'<p translate="no">'+h(f.description)+'</p>':''}</div>
+ ${step&&values[step-1]?`<div class="reply" translate="no">${h(values[step-1].slice(0,150))}</div>`:''}
+ <div class="bubble" translate="no">${h(q.label)}</div><form class="stack">
  ${q.type==='choice'?q.options.map((o,k)=>button('choice',v===o?'circle-check':'circle',o,'line choice '+(v===o?'selected':''),k)).join(''):q.type==='long'?`<textarea maxlength="3000" id="value" placeholder="Digite sua resposta…">${h(v)}</textarea>`:`<input id="value" type="${q.type==='email'?'email':'text'}" inputmode="${q.type==='number'?'decimal':q.type==='email'?'email':'text'}" value="${h(v)}" maxlength="300" placeholder="Digite sua resposta…">`}
  <div class="error" id="error"></div><div class="between"><div>${step?button('previous','arrow-left','Voltar',''):''}</div><button class="primary" id="submit">${last?'Enviar':'Continuar'} ${icon(last?'send':'arrow-right')}</button></div></form></div><small>${icon('lock-keyhole')} As respostas serão enviadas ao responsável pelo formulário.</small></section></div>`)
  $('form').onsubmit=async e=>{

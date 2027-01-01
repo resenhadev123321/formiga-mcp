@@ -55,7 +55,7 @@ function phone(path,body,token,pin){
 test('Painel, iframe, Android e MCP',async t=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined})
  t.after(()=>browser.close())
- const page=await browser.newPage()
+ const page=await browser.newPage({locale:"pt-BR"})
  page.setDefaultTimeout(6000)
  const errors=[]
  page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
@@ -75,7 +75,7 @@ test('Painel, iframe, Android e MCP',async t=>{
  const form=info.forms.find(x=>x.title==='Contato')
  const savedUrl=info.urls.find(u=>u.formId===form.id)
  assert.equal(savedUrl.slug,'contato-e2e')
- const publicPage=await browser.newPage({viewport:{width:380,height:720}})
+ const publicPage=await browser.newPage({locale:"pt-BR",viewport:{width:380,height:720}})
  await publicPage.goto('http://127.0.0.1:14733/f/'+savedUrl.slug)
  await publicPage.fill('#value','Caso & teste')
  await publicPage.click('#submit')

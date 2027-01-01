@@ -26,7 +26,7 @@ try{
   try{if((await fetch(url)).ok)break}catch{}
   await new Promise(r=>setTimeout(r,400))
  }
- const page=await browser.newPage({viewport:{width:1280,height:800}})
+ const page=await browser.newPage({locale:"pt-BR",viewport:{width:1280,height:800}})
  page.setDefaultTimeout(6000)
  page.on('pageerror',e=>console.error(e.message))
  await page.goto(url)
@@ -47,7 +47,7 @@ try{
  const value=await page.evaluate(()=>pairs[0].value)
  const [,,pin,code]=value.split(':')
  let token
- const mobile=await browser.newPage({viewport:{width:360,height:800}})
+ const mobile=await browser.newPage({locale:"pt-BR",viewport:{width:360,height:800}})
  mobile.on('pageerror',e=>console.error(e.message))
  mobile.setDefaultTimeout(6000)
  await mobile.exposeFunction('nativeSend',async(method,path,raw)=>{

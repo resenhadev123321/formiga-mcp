@@ -56,7 +56,7 @@ test('Ollama local: interface, teste, rascunho e rotas protegidas',async t=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_BIN||undefined})
  t.after(async()=>{await browser.close();await app.close();fake.close();fake.closeAllConnections()})
  assert.equal((await fetch(app.origin+'/api/ai')).status,401)
- const page=await browser.newPage()
+ const page=await browser.newPage({locale:"pt-BR"})
  page.setDefaultTimeout(6000)
  await page.goto(app.origin)
  await page.fill('#pass','teste-local-123')
