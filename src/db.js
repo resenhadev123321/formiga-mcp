@@ -151,6 +151,36 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
   }
   return {ok:true}
  }
+ async function syncTunnelUrls(baseUrl){
+  const cleanBase=String(baseUrl||'').replace(/\/+$/,'')
+  if(!/^https?:\/\//.test(cleanBase))return 0
+  const isReplaceable=u=>/^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/f\//i.test(u)||/^https:\/\/[a-z0-9-]+\.trycloudflare\.com\/f\//i.test(u)
+  if(file){
+   return data(d=>{
+    d.urls=d.urls||[]
+    let changed=0
+    for(const u of d.urls){
+     if(isReplaceable(u.url)){
+      const next=cleanBase+'/f/'+u.slug
+      if(u.url!==next){u.url=next;changed++}
+     }
+    }
+    return changed
+   },true)
+  }
+  const rows=await query('SELECT slug,url FROM formiga_urls')
+  let changed=0
+  for(const r of rows){
+   if(isReplaceable(r.url)){
+    const next=cleanBase+'/f/'+r.slug
+    if(r.url!==next){
+     await query('UPDATE formiga_urls SET url=$1 WHERE slug=$2',[next,r.slug])
+     changed++
+    }
+   }
+  }
+  return changed
+ }
  async function submit(id,input,source='web'){
   if(!input||typeof input!=='object'||Array.isArray(input))fail('Respostas inválidas.')
   const {answers,revision}=input
@@ -169,5 +199,5 @@ export async function openStore(kind=cfg.STORE||'sqlite'){
   if(file)return data(d=>d.responses.filter(r=>!id||r.formId===id).slice(offset,offset+limit))
   return (await query('SELECT body FROM formiga_responses '+(id?'WHERE form_id=$1 ':'')+'ORDER BY stamp DESC,id DESC LIMIT '+limit+' OFFSET '+offset,id?[id]:[])).map(r=>JSON.parse(r.body))
  }
- return {forms,get,resolveForm,save,submit,responses,urls,createUrl,deleteUrl,kind,close}
+ return {forms,get,resolveForm,save,submit,responses,urls,createUrl,deleteUrl,syncTunnelUrls,kind,close}
 }

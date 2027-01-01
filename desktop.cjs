@@ -21,7 +21,15 @@ else{
   })
   Menu.setApplicationMenu(null)
   win=new BrowserWindow({width:1340,height:890,minWidth:760,minHeight:590,backgroundColor:'#F6F3EA',icon:path.join(__dirname,'public','logo.webp'),webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}})
-  win.webContents.setWindowOpenHandler(({url})=>{if(url.startsWith(ALLOWED_EXTERNAL))shell.openExternal(url);return {action:'deny'}})
+  win.webContents.setWindowOpenHandler(({url})=>{
+   try{
+    const u=new URL(url)
+    const allowed=url.startsWith(ALLOWED_EXTERNAL)||
+     (u.pathname.startsWith('/f/')&&(u.origin===svc.origin||u.origin===svc.publicUrl()||/^[a-z0-9-]+\.trycloudflare\.com$/i.test(u.hostname)))
+    if(allowed&&['http:','https:'].includes(u.protocol))shell.openExternal(url)
+   }catch{}
+   return {action:'deny'}
+  })
   win.webContents.on('will-navigate',(event,url)=>{try{if(new URL(url).origin!==svc.origin)event.preventDefault()}catch{event.preventDefault()}})
   win.webContents.session.setPermissionRequestHandler((_,p,cb)=>cb(false))
   await win.loadURL(svc.origin)

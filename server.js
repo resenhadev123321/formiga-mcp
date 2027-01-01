@@ -12,6 +12,7 @@ import {telegram} from './src/telegram.js'
 import {discord} from './src/discord.js'
 import {aiSettings,saveAI,testAI,draftAI} from './src/ai.js'
 import {updater} from './src/updater.js'
+import {cloudflareTunnel} from './src/tunnel.js'
 const assets=fileURLToPath(new URL('./public/',import.meta.url))
 const derive=promisify(scrypt)
 const passwordFile=path.join(home,'admin.json')
@@ -44,11 +45,11 @@ function base(){
  a.use(express.json({limit:'400kb',strict:true}))
  return a
 }
-function limit(n){
+function limit(n,clientIp){
  const hits=new Map()
  setInterval(()=>hits.clear(),60000).unref()
  return (req,res,next)=>{
-  const ip=req.socket.remoteAddress
+  const ip=clientIp?clientIp(req):req.socket.remoteAddress
   if(!hits.has(ip)&&hits.size>=10000)fail('Servidor ocupado.',429)
   hits.set(ip,(hits.get(ip)||0)+1)
   if(hits.get(ip)>n)fail('Aguarde um minuto para tentar novamente.',429)
@@ -70,6 +71,19 @@ export async function start(options={}){
  const bot=discord(db)
  const tg=telegram(db)
  const upd=updater({autoCheck:options.autoUpdate??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_UPDATE!=='off'),onRestart:options.onUpdateRestart,onExit:options.onUpdateExit})
+ const autoTunnel=options.autoTunnel??(!process.env.NODE_TEST_CONTEXT&&cfg.AUTO_TUNNEL!=='off'&&!cfg.PUBLIC_URL)
+ let formsServer=null,formsPort=0
+ const tun=options.tunnel||cloudflareTunnel({
+  enabled:autoTunnel,
+  onUrl:async url=>{await db.syncTunnelUrls(url)}
+ })
+ const activePublicUrl=()=>cfg.PUBLIC_URL?publicUrl:(tun.status().url||publicUrl)
+ const tunnelClientIp=req=>{
+  const raw=req.socket.remoteAddress
+  const cf=req.headers['cf-connecting-ip']
+  if(typeof cf==='string'&&cf&&tun.status().status==='connected'&&['127.0.0.1','::1','::ffff:127.0.0.1'].includes(raw))return cf.split(',')[0].trim()
+  return raw
+ }
  const admin=base(),phone=base(),sessions=new Map()
  const link=mobile(phone)
  const now=()=>Date.now()
@@ -91,15 +105,15 @@ export async function start(options={}){
   res.cookie('formiga',sid,{sameSite:'strict',httpOnly:true,maxAge:8*3600000}).json({ok:true})
  })
  admin.post('/api/logout',(req,res)=>{sessions.delete(cookie(req));res.clearCookie('formiga').json({ok:true})})
- function intake(a){
+ function intake(a,clientIp){
   a.get('/f/:id',(req,res)=>res.sendFile('index.html',{root:assets}))
   a.use('/assets',express.static(assets,{index:false}))
-  a.get('/form/:id',limit(180),async(req,res)=>{
+  a.get('/form/:id',limit(180,clientIp),async(req,res)=>{
    const f=await db.resolveForm(req.params.id)
    if(!f?.active)fail('Formulário fechado ou indisponível.',404)
    res.json(f)
   })
-  a.post('/form/:id',limit(60),async(req,res)=>{
+  a.post('/form/:id',limit(60,clientIp),async(req,res)=>{
    const row=await db.submit(req.params.id,req.body)
    void bot.notify(row)
    void tg.notify(row)
@@ -163,16 +177,35 @@ export async function start(options={}){
  admin.get('/api/update',(req,res)=>res.json(upd.status()))
  admin.post('/api/update/check',limit(10),async(req,res)=>res.json(await upd.check()))
  admin.post('/api/update/install',limit(3),async(req,res)=>res.json(await upd.install()))
+ const servers=[]
+ async function ensureFormsServer(){
+  if(formsServer&&formsPort)return formsPort
+  const formsOnly=base()
+  intake(formsOnly,tunnelClientIp);finish(formsOnly)
+  const port=cfg.PUBLIC_PORT?Number(cfg.PUBLIC_PORT):0
+  const host=cfg.PUBLIC_PORT?(cfg.PUBLIC_HOST||'127.0.0.1'):'127.0.0.1'
+  formsServer=await listen(formsOnly,port,host)
+  formsPort=formsServer.address().port
+  servers.push(formsServer)
+  return formsPort
+ }
+ async function ensureTunnelIfAuto(){
+  if(!autoTunnel||tun.status().url)return
+  try{const p=await ensureFormsServer();await tun.ensure(p)}catch{}
+ }
  for(const a of [admin,phone]){
   a.get('/api/ai', (req,res)=>res.json(aiSettings()))
   a.post('/api/ai',limit(15),(req,res)=>res.json(saveAI(req.body)))
   a.post('/api/ai/test',limit(5),async(req,res)=>res.json(await testAI(req.body)))
   a.post('/api/ai/draft',limit(5),async(req,res)=>res.json(await draftAI(req.body?.prompt)))
-  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),urls:await db.urls(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl,ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
-  a.post('/api/forms',async(req,res)=>res.json(await db.save(req.body)))
+  a.get('/api/tunnel',(req,res)=>res.json(tun.status()))
+  a.post('/api/tunnel/start',limit(6),async(req,res)=>{const p=await ensureFormsServer();res.json(await tun.start(p))})
+  a.post('/api/tunnel/stop',limit(10),(req,res)=>res.json(tun.stop()))
+  a.get('/api/overview',async(req,res)=>res.json({forms:await db.forms(),urls:await db.urls(),store:db.kind,discord:bot.status,telegram:tg.status,mobile:link.status(),publicUrl:activePublicUrl(),tunnel:tun.status(),ai:aiSettings().active,update:upd.status(),...(a===admin?{envFile,mcp:cfg.FORMIGA_MCP_SCRIPT||fileURLToPath(new URL('./mcp.js',import.meta.url))}:{})}))
+  a.post('/api/forms',async(req,res)=>{await ensureTunnelIfAuto();res.json(await db.save(req.body))})
   a.put('/api/forms/:id',async(req,res)=>res.json(await db.save(req.body,req.params.id)))
   a.get('/api/urls',async(req,res)=>res.json(await db.urls(String(req.query.formId||''))))
-  a.post('/api/urls',limit(60),async(req,res)=>res.status(201).json(await db.createUrl(String(req.body?.formId||''),publicUrl,String(req.body?.slug||''))))
+  a.post('/api/urls',limit(60),async(req,res)=>{await ensureTunnelIfAuto();res.status(201).json(await db.createUrl(String(req.body?.formId||''),activePublicUrl(),String(req.body?.slug||'')))})
   a.post('/api/urls/delete',limit(60),async(req,res)=>res.json(await db.deleteUrl(String(req.body?.slug||''))))
   a.get('/api/responses',async(req,res)=>res.json(await db.responses(String(req.query.id||''),req.query.limit,req.query.offset)))
  }
@@ -183,16 +216,12 @@ export async function start(options={}){
   res.json({ok:true})
  })
  finish(admin);finish(phone)
- const servers=[]
  try{
   servers.push(await listen(admin,localPort,'127.0.0.1'))
-  if(cfg.PUBLIC_PORT){
-   const formsOnly=base()
-   intake(formsOnly);finish(formsOnly)
-   servers.push(await listen(formsOnly,Number(cfg.PUBLIC_PORT),cfg.PUBLIC_HOST||'127.0.0.1'))
-  }
- }catch(e){servers.forEach(s=>s.close());upd.close();bot.close();tg.close();await db.close();throw e}
- return {origin,close:async()=>{upd.close();link.stop();bot.close();tg.close();for(const s of servers){s.close();s.closeAllConnections()}await db.close()}}
+  if(cfg.PUBLIC_PORT||autoTunnel)await ensureFormsServer()
+  if(autoTunnel&&formsPort)void tun.ensure(formsPort)
+ }catch(e){servers.forEach(s=>s.close());tun.close();upd.close();bot.close();tg.close();await db.close();throw e}
+ return {origin,publicUrl:activePublicUrl,tunnel:tun,close:async()=>{tun.close();upd.close();link.stop();bot.close();tg.close();for(const s of servers){s.close();s.closeAllConnections()}await db.close()}}
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
  const {origin}=await start()

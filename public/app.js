@@ -137,25 +137,49 @@ async function copy(value){
  else await navigator.clipboard.writeText(value)
  notify('Copiado.')
 }
+function tunnelLabel(t){
+ if(!t)return 'Desligado'
+ if(t.status==='connected')return 'Conectado'
+ if(t.status==='starting')return 'Iniciando…'
+ if(t.status==='downloading')return 'Baixando cloudflared…'
+ if(t.status==='error')return 'Erro'
+ return 'Desligado'
+}
 function share(f){
  const savedUrls=(state.urls||[]).filter(u=>u.formId===f.id)
  const mainUrl=savedUrls[0]?.url||(state.publicUrl+'/f/'+f.id)
  const directUrl=state.publicUrl+'/f/'+f.id
+ const t=state.tunnel
  const iframe=`<iframe title="Formulário" src="${h(mainUrl)}" width="100%" height="660" style="border:0"></iframe>`
  shell(`<div class="actions">${button('back','arrow-left','Voltar','')}${button('results','inbox','Ver respostas','line',f.id)}</div>${title('Compartilhar',f.title,'',true)}
  ${!f.active?'<p class="danger">Ative o formulário antes de compartilhar.</p>':''}
- ${/^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mainUrl)?'<div class="panel">Este endereço funciona só no PC. Configure PUBLIC_PORT e PUBLIC_URL no .env para publicar o formulário.</div>':''}
+ ${t?.url?`<div class="panel between wrap"><div><strong>${icon('globe')} Túnel Cloudflare ativo</strong><br><small>Qualquer pessoa na internet pode responder enquanto o app estiver aberto (painel administrativo permanece isolado).</small></div><div class="actions">${button('tunnel-stop','square','Parar túnel','line',f.id)}</div></div>`:
+ /^https?:\/\/(127\.0\.0\.1|localhost)[:/]/.test(mainUrl)?`<div class="panel between wrap"><div><strong>${t?.status==='starting'||t?.status==='downloading'?'Conectando túnel Cloudflare…':'Endereço apenas local'}</strong><br><small>${h(t?.error||'Inicie o túnel Cloudflare para gerar um link HTTPS público automaticamente.')}</small></div><div class="actions">${button('tunnel-start','globe','Iniciar túnel Cloudflare','primary',f.id)}</div></div>`:''}
  <div class="stack panel"><div class="between wrap"><h3>${icon('link')} URLs salvas no banco de dados</h3><span class="badge ${savedUrls.length?'':'off'}">${savedUrls.length} criada${savedUrls.length===1?'':'s'}</span></div>
  <label>Criar nova URL (opcional: caminho personalizado)<input id="share-slug" maxlength="64" placeholder="Ex. contato-vendas (vazio gera automático)"></label>
  <div>${button('create-url','link','Criar URL no banco','primary',f.id)}</div>
  ${savedUrls.length?savedUrls.map((u,i)=>`<div class="stack" style="border-top:1px solid var(--line,rgba(128,128,128,.2));padding-top:12px"><code id="db-url-${i}">${h(u.url)}</code><div class="between wrap"><small>${new Date(u.created).toLocaleString(window.FormigaI18n.lang()==='pt'?'pt-BR':window.FormigaI18n.lang())} · /f/${h(u.slug)}</small><div class="actions">${button('copy','copy','Copiar','dark','db-url-'+i)} <a class="open-form" href="${h(u.url)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a> ${button('delete-url','trash-2','Remover','line',u.slug)}</div></div></div>`).join(''):'<small>Nenhuma URL salva ainda. Clique em Criar URL no banco para gerar um endereço persistido.</small>'}</div>
  <div class="stack panel"><h3>Link direto (ID)</h3><code id="url">${h(directUrl)}</code><div>${button('copy','copy','Copiar link','dark','url')} <a class="open-form" href="${h(directUrl)}" target="_blank" rel="noopener noreferrer">Abrir formulário</a></div></div>
  <div class="stack panel"><h3>Incorporar no site</h3><code id="embed">${h(iframe)}</code><div>${button('copy','code','Copiar HTML','dark','embed')}</div></div>`)
+ if(t&&(t.status==='starting'||t.status==='downloading')){
+  const current=epoch
+  setTimeout(async()=>{
+   if(current!==epoch||!$('#url'))return
+   try{const next=await api('/api/overview');if(current===epoch){state=next;const updated=state.forms.find(x=>x.id===f.id);if(updated)share(updated)}}catch{}
+  },2500)
+ }
 }
 function connections(){
  const pair=pairs[pairIndex]
+ const t=state.tunnel
  const mcp={mcpServers:{formiga:{command:'node',args:[state.mcp]}}}
- shell(title('Conexões','Integrações do seu computador.')+`<section class="panel stack"><div class="between"><h3>${icon('smartphone')} Android</h3><span class="badge">${h(state.mobile)}</span></div>
+ shell(title('Conexões','Integrações do seu computador.')+`<section class="panel stack"><div class="between wrap"><h3>${icon('globe')} Túnel Cloudflare (HTTPS público)</h3><span class="badge ${t?.status==='connected'?'':'off'}">${h(tunnelLabel(t))}</span></div>
+ <p>Expõe apenas a porta pública de formulários via HTTPS gratuito (trycloudflare.com), mantendo o painel administrativo isolado no computador.</p>
+ ${t?.url?`<code id="tunnel-url">${h(t.url)}</code>`:''}
+ ${t?.error?`<p class="danger">${h(t.error)}</p>`:''}
+ <div class="actions wrap">${t?.url?button('copy','copy','Copiar URL','line','tunnel-url')+button('tunnel-stop','square','Parar túnel','line'):button('tunnel-start','globe','Iniciar túnel Cloudflare','primary')}</div>
+ <small>Inicia automaticamente ao abrir o app ou criar um formulário. Defina AUTO_TUNNEL=off no .env para desativar.</small></section>
+ <section class="panel stack"><div class="between"><h3>${icon('smartphone')} Android</h3><span class="badge">${h(state.mobile)}</span></div>
  ${android?'<p>Conectado ao painel via rede local. A sessão dura até 12 horas.</p>':`<p>Use a mesma rede Wi-Fi privada. Ao parear, o celular poderá ler respostas e editar formulários. Um novo código encerra o acesso anterior.</p>
  <div class="actions">${button('pair','qr-code','Parear celular','dark')}${button('stop','unlink','Desconectar')}</div>
  ${pair?`<p>Escaneie em até 3 minutos. Mantenha o código em segredo.</p><select id="ip">${pairs.map((p,i)=>`<option value="${i}" ${pairIndex===i?'selected':''}>${h(p.ip)}</option>`).join('')}</select><img class="qr" src="${pair.qr}" alt="QR de pareamento"><div>${button('paircopy','copy','Copiar código')}</div>`:''}`}</section>
@@ -285,6 +309,19 @@ async function action(a,id){
   if(page==='settings')settings()
   notify('Atualização verificada e salva em: '+res.savedPath)
   return
+ }
+ case 'tunnel-start':{
+  notify('Iniciando túnel Cloudflare…')
+  await api('/api/tunnel/start',{})
+  notify('Túnel Cloudflare conectado!')
+  if(id){await go('forms');const target=state.forms.find(x=>x.id===id);return target?share(target):forms()}
+  return go(page)
+ }
+ case 'tunnel-stop':{
+  await api('/api/tunnel/stop',{})
+  notify('Túnel Cloudflare encerrado.')
+  if(id){await go('forms');const target=state.forms.find(x=>x.id===id);return target?share(target):forms()}
+  return go(page)
  }
  case 'logout':pairs=[];if(android)android.logout();else await api('/api/logout',{});return init()
  case 'back':return go('forms')

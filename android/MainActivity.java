@@ -81,7 +81,7 @@ public class MainActivity extends Activity {
    base="https://"+parts[0]+":"+parts[1];
    fingerprint=parts[2];
    body=new JSONObject().put("code",parts[3]).toString();
-  }else if(token==null||!route.matches("/api/(overview|ai(/(test|draft))?|responses[?a-zA-Z0-9=&-]*|forms(/[a-f0-9-]+)?|urls(/delete|[?a-zA-Z0-9=&-]*)?|submit/[a-f0-9-]+)"))throw new IOException();
+  }else if(token==null||!route.matches("/api/(overview|ai(/(test|draft))?|tunnel(/(start|stop))?|responses[?a-zA-Z0-9=&-]*|forms(/[a-f0-9-]+)?|urls(/delete|[?a-zA-Z0-9=&-]*)?|submit/[a-f0-9-]+)"))throw new IOException();
   final byte[] pinBytes=fingerprint.getBytes(StandardCharsets.US_ASCII);
   SSLContext ctx=SSLContext.getInstance("TLS");
   ctx.init(null,new TrustManager[]{new X509TrustManager(){
