@@ -1,4 +1,5 @@
 import express from 'express'
+import dotenv from 'dotenv'
 import path from 'node:path'
 import fs from 'node:fs'
 import {fileURLToPath,pathToFileURL} from 'node:url'
@@ -108,24 +109,54 @@ export async function start(options={}){
  intake(admin)
  admin.use('/api',(req,res,next)=>{if(!authorized(req))fail('Faça login novamente.',401);next()})
  const configKeys=['STORE','DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS']
- admin.get('/api/config',(req,res)=>res.json(Object.fromEntries(configKeys.map(k=>[k,['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'':cfg[k]||'']))))
+ const secretKeys=new Set(['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'])
+ function readEnvConfig(){
+  const raw=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):''
+  const parsed=dotenv.parse(raw)
+  const get=k=>Object.hasOwn(parsed,k)?parsed[k]:cfg[k]||''
+  return {raw,get}
+ }
+ function maskDbUrl(raw){
+  if(!raw)return ''
+  try{const u=new URL(raw);return u.hostname+(u.pathname&&u.pathname!=='/'?u.pathname:'')}catch{return 'configurada'}
+ }
+ function normalizeDbUrl(raw){
+  let v=String(raw??'').trim()
+  if(!v)return ''
+  v=v.replace(/^psql\s+/i,'').trim()
+  if((v.startsWith("'")&&v.endsWith("'"))||(v.startsWith('"')&&v.endsWith('"')))v=v.slice(1,-1).trim()
+  let u
+  try{u=new URL(v)}catch{fail('URL PostgreSQL inválida. Cole apenas o endereço postgresql://... do Neon ou Supabase.')}
+  if(!['postgres:','postgresql:'].includes(u.protocol)||!u.hostname)fail('URL PostgreSQL deve começar com postgresql:// ou postgres://.')
+  return v
+ }
+ admin.get('/api/config',(req,res)=>{
+  const {get}=readEnvConfig()
+  const out=Object.fromEntries(configKeys.map(k=>[k,secretKeys.has(k)?'':get(k)]))
+  out._saved={DATABASE_URL:maskDbUrl(get('DATABASE_URL')),DISCORD_TOKEN:Boolean(get('DISCORD_TOKEN')),TELEGRAM_TOKEN:Boolean(get('TELEGRAM_TOKEN'))}
+  res.json(out)
+ })
  admin.post('/api/config',(req,res)=>{
   const values=req.body
   if(!values||!['sqlite','json','postgres'].includes(values.STORE))fail('Banco inválido.')
-  const existing=fs.existsSync(envFile)?fs.readFileSync(envFile,'utf8'):''
+  const {raw:existing,get}=readEnvConfig()
   let output=existing
+  let hasDbUrl=Boolean(get('DATABASE_URL'))
   for(const k of configKeys){
-   const v=values[k]??(k.startsWith('TELEGRAM_')?cfg[k]||'':undefined)
+   let v=values[k]??(k.startsWith('TELEGRAM_')?get(k):undefined)
+   if(k==='DATABASE_URL'&&typeof v==='string'&&v.trim())v=normalizeDbUrl(v)
    if(typeof v!=='string'||v.length>4096||/[\r\n"'#\\\x00-\x1f\x7f]/.test(v))fail('Valor inválido: '+k)
-   if(!v&&(['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)))continue
+   if(!v&&secretKeys.has(k))continue
+   if(k==='DATABASE_URL'&&v)hasDbUrl=true
    if(k==='PUBLIC_PORT'&&v&&(!/^\d+$/.test(v)||Number(v)<1024||Number(v)>65535))fail('Porta inválida.')
    if(k==='PUBLIC_URL'&&v){let u;try{u=new URL(v)}catch{fail('URL inválida.')}if(!['http:','https:'].includes(u.protocol)||u.username||u.password||u.search||u.hash||u.pathname!=='/')fail('Use somente a origem HTTP ou HTTPS pública.')}
    output=output.split(/\r?\n/).filter(line=>!new RegExp('^\\s*(?:export\\s+)?'+k+'\\s*=').test(line)).join('\n')+'\n'+k+'="'+v+'"'
   }
-  if(values.STORE==='postgres'&&!values.DATABASE_URL&&!cfg.DATABASE_URL)fail('Informe a URL PostgreSQL.')
+  if(values.STORE==='postgres'&&!hasDbUrl)fail('Informe a URL PostgreSQL.')
   const temp=envFile+'.'+randomUUID()
-  try{fs.writeFileSync(temp,output,{mode:0o600,flag:'wx'});fs.renameSync(temp,envFile)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
-  res.json({ok:true})
+  try{fs.writeFileSync(temp,output.trimStart()+'\n',{mode:0o600,flag:'wx'});fs.renameSync(temp,envFile)}finally{if(fs.existsSync(temp))fs.unlinkSync(temp)}
+  const after=readEnvConfig()
+  res.json({ok:true,_saved:{DATABASE_URL:maskDbUrl(after.get('DATABASE_URL')),DISCORD_TOKEN:Boolean(after.get('DISCORD_TOKEN')),TELEGRAM_TOKEN:Boolean(after.get('TELEGRAM_TOKEN'))}})
  })
  admin.post('/api/pair',async(req,res)=>res.json(await link.start()))
  admin.post('/api/stop',(req,res)=>{link.stop();res.json({ok:true})})

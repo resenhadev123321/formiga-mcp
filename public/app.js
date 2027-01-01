@@ -195,7 +195,9 @@ function updatePanel(){
  <div id="update-status" role="status" aria-live="polite">${h(u.error||(u.savedPath?'Salvo e verificado em: '+u.savedPath:''))}</div></section>`
 }
 function settings(){
- const config=android?'':`<div class="panel stack"><h3>Configuração do servidor</h3><label>Banco de dados<select id="cfg-store">${['sqlite','json','postgres'].map(k=>`<option ${state.config.STORE===k?'selected':''}>${k}</option>`).join('')}</select></label>${[['DATABASE_URL','URL PostgreSQL'],['PUBLIC_URL','URL pública (opcional)'],['PUBLIC_PORT','Porta pública (opcional)'],['DISCORD_TOKEN','Token Discord (opcional)'],['DISCORD_GUILD_ID','ID servidor Discord (opcional)'],['DISCORD_CHANNEL_ID','ID canal Discord (opcional)'],['DISCORD_ADMINS','IDs administradores Discord (opcional)'],['TELEGRAM_TOKEN','Token Telegram (opcional)'],['TELEGRAM_CHAT_ID','ID chat Telegram (opcional)'],['TELEGRAM_ADMINS','IDs administradores Telegram (opcional)']].map(([k,t])=>`<label>${t}<input id="cfg-${k}" type="${['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'password':'text'}" value="${h(state.config[k])}" placeholder="${['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'Vazio mantém o valor atual':''}"></label>`).join('')}${button('configsave','save','Salvar configurações','primary')}<small>Feche e abra o aplicativo para aplicar. Trocar o banco não migra os dados.</small></div>`
+ const saved=state.config?._saved||{}
+ const placeholder=k=>k==='DATABASE_URL'?(saved.DATABASE_URL?'URL salva ('+saved.DATABASE_URL+') — vazio mantém':'Cole a URL postgresql:// do Neon ou Supabase'):['DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?(saved[k]?'Token salvo — vazio mantém':'Cole o token'):''
+ const config=android?'':`<div class="panel stack"><h3>Configuração do servidor</h3><label>Banco de dados<select id="cfg-store">${['sqlite','json','postgres'].map(k=>`<option ${(state.config.STORE||state.store)===k?'selected':''}>${k}</option>`).join('')}</select></label>${[['DATABASE_URL','URL PostgreSQL'],['PUBLIC_URL','URL pública (opcional)'],['PUBLIC_PORT','Porta pública (opcional)'],['DISCORD_TOKEN','Token Discord (opcional)'],['DISCORD_GUILD_ID','ID servidor Discord (opcional)'],['DISCORD_CHANNEL_ID','ID canal Discord (opcional)'],['DISCORD_ADMINS','IDs administradores Discord (opcional)'],['TELEGRAM_TOKEN','Token Telegram (opcional)'],['TELEGRAM_CHAT_ID','ID chat Telegram (opcional)'],['TELEGRAM_ADMINS','IDs administradores Telegram (opcional)']].map(([k,t])=>`<label>${t}<input id="cfg-${k}" type="${['DATABASE_URL','DISCORD_TOKEN','TELEGRAM_TOKEN'].includes(k)?'password':'text'}" value="${h(state.config[k])}" placeholder="${h(placeholder(k))}"></label>`).join('')}${button('configsave','save','Salvar configurações','primary')}<div id="cfg-status" role="status" aria-live="polite">${saved.DATABASE_URL?'PostgreSQL salvo: '+h(saved.DATABASE_URL):''}</div><small>Feche e abra o aplicativo para aplicar. Trocar o banco não migra os dados.</small></div>`
  shell(title('Ajustes')+updatePanel()+aiPanel()+config+`<div class="panel stack"><h3>${icon('database')} Banco de dados</h3><strong>${h(state.store.toUpperCase())}</strong><p>Altere o banco nas configurações do aplicativo de computador e reinicie o app. Cada banco mantém seus próprios dados.</p>
  ${android?'':`<code id="env">${h(state.envFile)}</code><div>${button('copy','copy','Copiar caminho','line','env')}</div>`}
  <h3>Endereço dos formulários</h3><code>${h(state.publicUrl)}</code></div>
@@ -259,7 +261,13 @@ async function action(a,id){
  case 'configsave':{
   const values={STORE:$('#cfg-store').value}
   for(const k of ['DATABASE_URL','PUBLIC_URL','PUBLIC_PORT','DISCORD_TOKEN','DISCORD_GUILD_ID','DISCORD_CHANNEL_ID','DISCORD_ADMINS','TELEGRAM_TOKEN','TELEGRAM_CHAT_ID','TELEGRAM_ADMINS'])values[k]=$('#cfg-'+k).value.trim()
-  await api('/api/config',values);notify('Salvo. Feche e abra o aplicativo.');return
+  const res=await api('/api/config',values)
+  state.config=await api('/api/config')
+  if(page==='settings')settings()
+  const st=$('#cfg-status')
+  const msg=res._saved?.DATABASE_URL?'Salvo! PostgreSQL: '+res._saved.DATABASE_URL+'. Feche e abra o aplicativo.':'Salvo. Feche e abra o aplicativo.'
+  if(st)st.textContent=msg
+  notify(msg);return
  }
  case 'update-check':{
   const st=$('#update-status');if(st)st.textContent='Verificando atualizações no GitHub…'

@@ -7,8 +7,8 @@
 ### **Formulários conversacionais privados que viram dados estruturados para agentes de IA**
 
 <p>
-  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.5.0">
-    <img src="https://img.shields.io/badge/versão-0.5.0-f59e0b?style=for-the-badge" alt="Versão 0.5.0" />
+  <a href="https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.5.1">
+    <img src="https://img.shields.io/badge/versão-0.5.1-f59e0b?style=for-the-badge" alt="Versão 0.5.1" />
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/licença-MIT-10b981?style=for-the-badge" alt="Licença MIT" />
@@ -49,26 +49,26 @@ Você controla onde os dados ficam (**SQLite**, **JSON** ou **PostgreSQL**), pod
 
 ## 📦 Downloads
 
-Baixe os binários prontos diretamente da [Release v0.5.0](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.5.0):
+Baixe os binários prontos diretamente da [Release v0.5.1](https://github.com/resenhadev123321/formiga-mcp/releases/tag/v0.5.1):
 
 | Plataforma | Arquivo | Tamanho | Requisitos | Download |
 | :--- | :--- | :---: | :--- | :---: |
-| 🪟 **Windows** | `Formiga-MCP-0.5.0-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/Formiga-MCP-0.5.0-x64.exe) |
-| 🐧 **Linux** | `Formiga-MCP-0.5.0-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/Formiga-MCP-0.5.0-x86_64.AppImage) |
-| 🤖 **Android** | `Formiga-MCP-0.5.0.apk` | ~802 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/Formiga-MCP-0.5.0.apk) |
+| 🪟 **Windows** | `Formiga-MCP-0.5.1-x64.exe` | ~109 MB | Windows x64 (portátil, sem assinatura comercial) | [⬇️ Baixar EXE](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.1/Formiga-MCP-0.5.1-x64.exe) |
+| 🐧 **Linux** | `Formiga-MCP-0.5.1-x86_64.AppImage` | ~127 MB | Linux x86-64 (`chmod +x` para executar) | [⬇️ Baixar AppImage](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.1/Formiga-MCP-0.5.1-x86_64.AppImage) |
+| 🤖 **Android** | `Formiga-MCP-0.5.1.apk` | ~802 KB | Android 8+ com Android System WebView atualizado | [⬇️ Baixar APK](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.1/Formiga-MCP-0.5.1.apk) |
 
 > [!TIP]
 > **Verificação de integridade (SHA-256)**
 >
-> O arquivo [`SHA256SUMS-0.5.0.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.0/SHA256SUMS-0.5.0.txt) está anexado à release:
+> O arquivo [`SHA256SUMS-0.5.1.txt`](https://github.com/resenhadev123321/formiga-mcp/releases/download/v0.5.1/SHA256SUMS-0.5.1.txt) está anexado à release:
 >
 > ```text
-> 42c61701777a3124e33b30700a719704bb9beed8ecc51d03af8f8de908abe0f5  Formiga-MCP-0.5.0-x64.exe
-> cc65ca449cee82c6407d379d151f39eb02a756ab63d1ba145bfc0086cf5eb92a  Formiga-MCP-0.5.0-x86_64.AppImage
-> 41fe0b6caf4cbf84a161b60f6c12f7c1f8229661c205a9b5f19deeac3c44f236  Formiga-MCP-0.5.0.apk
+> ad7df35221e68ae8a3e080eae6a1ca5dae1e6dd34dfd53c630c379847895d165  Formiga-MCP-0.5.1-x64.exe
+> 75739453da6d336d87f7e348de7f21effb4fbb270eb10623e102d6c3c89623f2  Formiga-MCP-0.5.1-x86_64.AppImage
+> 12bb816685534c221aeb511f5b3ccce2e4fee151e7a51203c71c12c2ae60ebd7  Formiga-MCP-0.5.1.apk
 > ```
 >
-> No Linux: `sha256sum -c SHA256SUMS-0.5.0.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.5.0-x64.exe -Algorithm SHA256`
+> No Linux: `sha256sum -c SHA256SUMS-0.5.1.txt` · No Windows (PowerShell): `Get-FileHash .\Formiga-MCP-0.5.1-x64.exe -Algorithm SHA256`
 
 ---
 

@@ -29,7 +29,7 @@ if [ ! -f "$KEYDIR/android.jks" ]; then
  keytool -genkeypair -keystore "$KEYDIR/android.jks" -storepass:file "$KEYDIR/pass" -keypass:file "$KEYDIR/pass" -alias formiga -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Formiga MCP"
  chmod 600 "$KEYDIR/android.jks"
 fi
-APK="dist/Formiga-MCP-0.5.0.apk"
+APK="dist/Formiga-MCP-0.5.1.apk"
 "$TOOLS/apksigner" sign --ks "$KEYDIR/android.jks" --ks-pass "file:$KEYDIR/pass" --ks-key-alias formiga --v4-signing-enabled false --out "$APK" "$OUT/aligned.apk"
 "$TOOLS/apksigner" verify --verbose "$APK"
 "$TOOLS/aapt" dump badging "$APK" | head -15 || true
